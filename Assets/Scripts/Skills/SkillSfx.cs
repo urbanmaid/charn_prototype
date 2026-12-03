@@ -8,8 +8,35 @@ using UnityEngine.Audio;
 /// </summary>
 public static class SkillSfx
 {
-    /// <summary> Optional mixer group for skill sounds (ex: SFX group of Master.mixer). </summary>
-    public static AudioMixerGroup MixerGroup;
+    private static AudioMixerGroup mixerGroup;
+    private static bool defaultMixerLoaded;
+
+    /// <summary>Defaults to Master.mixer's SFX group; callers may explicitly override it.</summary>
+    public static AudioMixerGroup MixerGroup
+    {
+        get
+        {
+            if (mixerGroup != null || defaultMixerLoaded) return mixerGroup;
+            defaultMixerLoaded = true;
+            var settings = Resources.Load<SkillSfxAudioSettings>("SkillSfxAudioSettings");
+            mixerGroup = settings != null ? settings.ResolveSfxGroup() : null;
+            if (mixerGroup == null)
+                Debug.LogError("[SkillSfx] Default SFX mixer group is missing. Check Resources/SkillSfxAudioSettings.");
+            return mixerGroup;
+        }
+        set
+        {
+            mixerGroup = value;
+            defaultMixerLoaded = value != null;
+        }
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetMixer()
+    {
+        mixerGroup = null;
+        defaultMixerLoaded = false;
+    }
 
     /// <summary> Overall volume of every skill sound. </summary>
     public static float MasterVolume = 0.7f;

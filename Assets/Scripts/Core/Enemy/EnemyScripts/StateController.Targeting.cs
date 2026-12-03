@@ -51,6 +51,27 @@ namespace EnemyAI
         private readonly List<Transform> retiredTargets = new List<Transform>();
         private float nextHearingSample;
         private int knowledgeFrame = -1;
+        private float fullScanUntil = float.NegativeInfinity;
+        private float nextDistantScan;
+        private const float DistantScanMargin = 5f;
+        private const float DistantScanInterval = .5f;
+
+        private bool ShouldScanNearbyTargets(float radius)
+        {
+            var squad = AllySquadManager.Instance;
+            if (TeamCode != 1 || !squad || HasKnownTarget || CommandTarget || IsTemporarilyEngaging ||
+                IsCheckingDamageDirection || variables.feelAlert || variables.hearAlert || Time.time <= fullScanUntil ||
+                !squad.AllLivingMembersOutside(transform.position, radius + DistantScanMargin))
+            {
+                nextDistantScan = 0f;
+                return true;
+            }
+            if (Time.time < nextDistantScan) return false;
+            // Spread distant checks across the half-second period after the first scan.
+            float phase = (GetInstanceID() & 255) * (DistantScanInterval / 256f);
+            nextDistantScan = Time.time + DistantScanInterval - Mathf.Repeat(Time.time - phase, DistantScanInterval);
+            return true;
+        }
 
         private static bool Finite(Vector3 point) => float.IsFinite(point.x) && float.IsFinite(point.y) && float.IsFinite(point.z);
         private Knowledge GetKnowledge(Transform target)
@@ -145,6 +166,7 @@ namespace EnemyAI
             Vector3 position = GetAimPoint(target);
             if (!Finite(position)) return false;
             Remember(target, position, Time.time, TargetPositionSource.Damage);
+            fullScanUntil = Time.time + blindEngageTime;
             GetKnowledge(target).damagedAt = Time.time;
             GetKnowledge(target).damagePosition = position;
             GetKnowledge(target).damageVersion = ++damageEventVersion;
@@ -217,12 +239,15 @@ namespace EnemyAI
             foreach (var entry in knownTargets)
                 if (Time.time - entry.Value.damagedAt <= blindEngageTime) candidates.Add(entry.Key);
             float radius = Mathf.Max(viewRadius, perceptionRadius);
-            foreach (Collider hit in Physics.OverlapSphere(transform.position, radius, CombatTargetMask))
+            if (ShouldScanNearbyTargets(radius))
             {
-                if (!hit.gameObject.activeInHierarchy) continue;
-                Transform owner = CombatTargetOwner.Resolve(hit.transform);
-                // Accepted owners are deduplicated; rejected owners are not retained.
-                if (!candidates.Contains(owner) && IsValidCombatOwner(owner)) candidates.Add(owner);
+                foreach (Collider hit in Physics.OverlapSphere(transform.position, radius, CombatTargetMask))
+                {
+                    if (!hit.gameObject.activeInHierarchy) continue;
+                    Transform owner = CombatTargetOwner.Resolve(hit.transform);
+                    // Accepted owners are deduplicated; rejected owners are not retained.
+                    if (!candidates.Contains(owner) && IsValidCombatOwner(owner)) candidates.Add(owner);
+                }
             }
             if (IsValidCombatTarget(aimTarget)) candidates.Add(CombatTargetOwner.Resolve(aimTarget));
             if (CommandTarget != null) candidates.Add(CommandTarget);

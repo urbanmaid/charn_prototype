@@ -1,11 +1,24 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using TMPro;
 
-public sealed class ControlsGuideUI : MonoBehaviour
+public sealed class ControlsGuideUI : MonoBehaviour, IMenuSceneUIUnit
 {
+    [Header("Menu Scene Camera")]
+    [Tooltip("이 UI를 표시할 때 활성화할 카메라 오브젝트. 비워 두면 이전 메뉴 시점을 유지합니다.")]
+    [SerializeField] private GameObject menuSceneCamera;
+
+    public GameObject CameraObject => menuSceneCamera;
+    public bool IsMenuSceneUIVisible => isActiveAndEnabled && root != null && root.gameObject.activeInHierarchy;
+
+    public void SetCameraPosOfUIUnit()
+    {
+        if (MenuSceneManager.Instance != null)
+            MenuSceneManager.Instance.ActivateMenuCamera(menuSceneCamera);
+    }
+
     RectTransform root, sheet;
     TMP_FontAsset font;
     readonly Dictionary<string, string> labels = new Dictionary<string, string>
@@ -26,6 +39,7 @@ public sealed class ControlsGuideUI : MonoBehaviour
         if (!root) Build();
         root.gameObject.SetActive(true);
         GameplayCursor.SetUIOpen(this, true);
+        if (MenuSceneManager.Instance != null) MenuSceneManager.Instance.RefreshUIUnitCamera(this);
         MenuControllerNavigation.SetPanel(root, true, Close);
     }
     void Close()
@@ -38,7 +52,6 @@ public sealed class ControlsGuideUI : MonoBehaviour
     {
         if (!root || !root.gameObject.activeSelf) return;
         sheet.localScale = Vector3.one * Mathf.Min(root.rect.width / 1920f, root.rect.height / 1080f);
-        if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame) Close();
     }
     void Build()
     {
@@ -83,7 +96,7 @@ public sealed class ControlsGuideUI : MonoBehaviour
                 Text(display, x + 390, y, 460, 48, 21);
                 index++;
             }
-        Text("집결: 교전 중에도 주변으로 복귀 · 산개: 평상시만 · PA 선택 중 휠은 PA 선택", 94, 910, 1720, 45, 23);
+        Text("패드 PA 전환: View / Select 유지 → 십자키 ↑↓ 선택 → View / Select 놓으면 전환", 94, 910, 1720, 45, 23);
         Text("스킬 연습장: ESC 일시정지 · 메뉴 복귀   |   F6 테스트 안내 표시/숨기기", 94, 970, 1720, 50, 24);
     }
     RectTransform Rect(Transform parent, float x, float y, float w, float h)

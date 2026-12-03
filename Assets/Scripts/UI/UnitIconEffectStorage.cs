@@ -1,5 +1,4 @@
 using System;
-using System.Xml.Serialization;
 using UnityEngine;
 
 /// <summary>
@@ -16,7 +15,18 @@ public class IngameEffectIconStorage : ScriptableObject
 [Serializable]
 public class IngameEffectIcon
 {
-    [SerializeReference, SubclassSelector] public IngameEffectData behavior;
+    // Stable icon key; no effect instance needs to survive a domain reload.
+    public string effectTypeName;
+    // Retained only to migrate previously authored assets without losing mappings.
+    [SerializeReference, HideInInspector] public IngameEffectData behavior;
     public Sprite sprite;
     public Color color;
+
+    public bool Matches(IngameEffectData effect)
+    {
+        if (effect == null) return false;
+        string key = string.IsNullOrEmpty(effectTypeName) ? behavior?.GetType().FullName : effectTypeName;
+        if (key == "IEAttackMagazine") key = nameof(IEAttackMagazineCapacity);
+        return effect.GetType().FullName == key;
+    }
 }

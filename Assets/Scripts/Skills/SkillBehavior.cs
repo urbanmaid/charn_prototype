@@ -150,6 +150,13 @@ public class SkillBehavior : GenericBehaviour, IPersonaReceiver
         }
     }
 
+    public void EndSkillsOnFinalDeath()
+    {
+        IsPreparingGrenade = false;
+        if (skills == null) return;
+        foreach (var pair in skills) pair.Value?.logic?.OnUnequip(this, pair.Key);
+    }
+
     void Update()
     {
         if (IsPreparingGrenade)

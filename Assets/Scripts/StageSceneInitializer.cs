@@ -19,6 +19,12 @@ public class StageSceneInitializer : MonoBehaviour
     [SerializeField] private Transform missionObjectRoot;
     [SerializeField] private bool initializeOnAwake = true;
 
+    [Header("Optional key recovery features")]
+    [Tooltip("Turn off to remove the radar gadget, automatic equip, radar HUD and pickup hints on the next stage load.")]
+    [SerializeField] private bool enableKeyRecoveryRadar = true;
+    [Tooltip("Turn off to remove the experimental fuel leak and shutoff controls on the next stage load.")]
+    [SerializeField] private bool enableKeyRecoveryFuelHazard = true;
+
     public StageMetaData ActiveStageMetaData { get; private set; }
     public GameObject SpawnedStage { get; private set; }
     public IReadOnlyList<GameObject> SpawnedMissionObjects => spawnedMissionObjects;
@@ -34,6 +40,8 @@ public class StageSceneInitializer : MonoBehaviour
 
     private void Awake()
     {
+        if (!TryGetComponent<StageTimeOfDay>(out _))
+            gameObject.AddComponent<StageTimeOfDay>();
         CommandManager.EnsureActiveManager();
         if (initializeOnAwake)
         {
@@ -80,9 +88,13 @@ public class StageSceneInitializer : MonoBehaviour
         ActiveStageMetaData = stageMetaData;
         if (stageMetaData.StageId == "vandalism_block")
             VandalismConnectedBridge.RepairPierCollision(SpawnedStage.transform);
+        else if (stageMetaData.StageId == "451D3F62" && enableKeyRecoveryFuelHazard)
+            KeyRecoveryFuelControl.Install(SpawnedStage.transform);
 
         GameplayDiagnostics.Step("MAP INSTANTIATE END; MISSIONS BEGIN");
         SpawnMissionObjects(stageMetaData);
+        if (stageMetaData.StageId == "451D3F62" && enableKeyRecoveryFuelHazard)
+            KeyRecoveryFuelRoute.Install(SpawnedStage.transform, spawnedMissionObjects);
         GameplayDiagnostics.Step("MISSIONS END; STARTPOINT RESOLVE BEGIN");
 
         // [기존 코드 보관] 배경에 지점이 없으면 씬 전체에서 임의의 지점을 선택했다.
@@ -105,6 +117,8 @@ public class StageSceneInitializer : MonoBehaviour
         GameplayDiagnostics.Step("PLAYERS INITIALIZE BEGIN");
         playerStartpoint.InitializePlayersAndAllies();
         GameplayDiagnostics.Step("PLAYERS INITIALIZE END");
+        if (stageMetaData.StageId == "451D3F62" && enableKeyRecoveryRadar)
+            KeyRecoveryRadar.Install(SpawnedStage.transform, spawnedMissionObjects, playerStartpoint.transform);
         IsStageInitialized = true;
         if (stageMetaData.StageId == "vandalism_block")
         {
@@ -125,9 +139,9 @@ public class StageSceneInitializer : MonoBehaviour
                     director.GetComponent<Charm.Mechanism.Missions.StageMissionController>(), director.OpeningMissionId);
             else airstrike.Configure(playerStartpoint.transform.position, spawnedMissionObjects);
         }
-        if (stageMetaData.StageId == "vandalism_block" && !FindAnyObjectByType<BackgroundSound>())
+        if (!FindAnyObjectByType<BackgroundSound>())
         {
-            var music = new GameObject("Vandalism background music");
+            var music = new GameObject("Stage background music");
             music.AddComponent<AudioSource>();
             music.AddComponent<BackgroundSound>();
         }

@@ -95,7 +95,7 @@ public class SupplyBuffs : MonoBehaviour
         if (ai != null && buffs.Count > 0 && (ai.bullets <= 0 || ai.reloading)) EndAll();
     }
 
-    private void EndAll()
+    public void EndAll()
     {
         if (buffs.Count == 0) return;
         List<Buff> ended = new(buffs.Values);

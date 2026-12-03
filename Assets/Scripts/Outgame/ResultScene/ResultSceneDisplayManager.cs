@@ -32,6 +32,7 @@ public class ResultSceneDisplayManager : MonoBehaviour
     private sealed class ResultContext
     {
         public StageAttemptResult Result;
+        public string StageId;
         public string StageTitle;
         public string MenuPath;
         public string GameplayPath;
@@ -56,6 +57,7 @@ public class ResultSceneDisplayManager : MonoBehaviour
         pendingResult = new ResultContext
         {
             Result = result,
+            StageId = stageId,
             StageTitle = stage != null && !string.IsNullOrWhiteSpace(stage.StageTitle) ? stage.StageTitle : stageId,
             MenuPath = menuPath,
             GameplayPath = gameplayPath
@@ -69,6 +71,7 @@ public class ResultSceneDisplayManager : MonoBehaviour
         context = pendingResult;
         pendingResult = null;
         UpdateMissionClearStatus();
+        ConfigureClearDataSubmission();
 
         var configured = new System.Collections.Generic.HashSet<Button>();
         if (buttonActionPairs != null)
@@ -99,6 +102,21 @@ public class ResultSceneDisplayManager : MonoBehaviour
 
     public void ReturnToMenu()
         => PauseUIController.LoadMenuScene(context?.MenuPath ?? PauseUIController.DefaultMenuScenePath);
+
+    private void ConfigureClearDataSubmission()
+    {
+        // Result is a binary scene asset. Bind its existing UI without rewriting the scene.
+        foreach (var root in gameObject.scene.GetRootGameObjects())
+        foreach (var child in root.GetComponentsInChildren<Transform>(true))
+        {
+            if (child.name != "ClearDataSubmissionLayer") continue;
+            var submitter = child.GetComponent<ClearDataSubmitter>();
+            if (submitter == null) submitter = child.gameObject.AddComponent<ClearDataSubmitter>();
+            submitter.Initialize(context?.StageId, context?.Result);
+            return;
+        }
+        Debug.LogWarning("ClearDataSubmissionLayer를 찾을 수 없습니다.", this);
+    }
 
     public void RestartStage()
     {

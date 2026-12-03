@@ -25,6 +25,7 @@ namespace Charm.Mechanism.Missions
         [SerializeField] private bool showMissionHud = true;
         public bool UsingExternalHUD = false;
         private HUDTips externalHud;
+        private static readonly Color VandalismHudBackdrop = new Color32(24, 28, 32, 158);
         [SerializeField] private bool showObjectiveMarkers;
         [SerializeField, Tooltip("스테이지 종료 후 결과 씬을 표시합니다.")]
         private bool showResultScene = true;
@@ -400,7 +401,8 @@ namespace Charm.Mechanism.Missions
                     "\n" + body
                 );
             }
-            externalHud.ShowOverrideTips(this, content);
+            externalHud.ShowOverrideTips(this, content,
+                run.StageId == "vandalism_block" ? VandalismHudBackdrop : (Color?)null);
         }
 
         private void DrawObjectiveMarkers()

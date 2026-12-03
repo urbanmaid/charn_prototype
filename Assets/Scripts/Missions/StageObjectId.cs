@@ -11,6 +11,13 @@ namespace Charm.Mechanism.Missions
         private string id;
         public string Id => id;
 
+        public void SetRuntimeId(string value)
+        {
+            if (!Application.isPlaying || string.IsNullOrWhiteSpace(value))
+                throw new InvalidOperationException("Runtime stage object IDs require a non-empty value in Play Mode.");
+            id = value;
+        }
+
         private void Reset()
         {
             if (string.IsNullOrWhiteSpace(id)) id = Guid.NewGuid().ToString("N");

@@ -29,18 +29,8 @@ public sealed class CombatKillFeedback : MonoBehaviour
     {
         if (Time.unscaledTime < nextKillSound) return;
         nextKillSound = Time.unscaledTime + .12f;
-        if (!killClip) {
-            const int rate = 22050;
-            var samples = new float[5292];
-            for (int i = 0; i < samples.Length; i++) {
-                float t = i / (float)rate;
-                float envelope = Mathf.Clamp01(t / .003f) * Mathf.Exp(-t * 19f) * Mathf.Clamp01((.24f - t) / .025f);
-                samples[i] = (Mathf.Sin(2f * Mathf.PI * 520f * t) * .35f +
-                    Mathf.Sin(2f * Mathf.PI * 780f * t) * .2f) * envelope;
-            }
-            killClip = AudioClip.Create("Combat kill resolve", samples.Length, 1, rate, false);
-            killClip.SetData(samples, 0);
-        }
+        if (!killClip) killClip = Resources.Load<AudioClip>("SFX/kill_confirm");
+        if (!killClip) return;
         if (!killAudio) {
             killAudio = gameObject.AddComponent<AudioSource>();
             killAudio.playOnAwake = false; killAudio.spatialBlend = 0f;
@@ -48,8 +38,8 @@ public sealed class CombatKillFeedback : MonoBehaviour
         }
         killAudio.Stop();
         killAudio.clip = killClip;
-        killAudio.pitch = critical ? 1.2f : 1f;
-        killAudio.volume = .3f;
+        killAudio.pitch = 1f;
+        killAudio.volume = 1f;
         killAudio.Play();
     }
 

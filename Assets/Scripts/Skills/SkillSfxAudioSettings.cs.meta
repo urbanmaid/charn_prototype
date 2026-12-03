@@ -1,0 +1,12 @@
+fileFormatVersion: 2
+guid: 0c925d23baf8400ca1e13ebde4d88d12
+MonoImporter:
+  externalObjects: {}
+  serializedVersion: 2
+  defaultReferences:
+  - masterMixer: {fileID: 24100000, guid: 02901480160809a44b2bf48482f542e4, type: 2}
+  executionOrder: 0
+  icon: {instanceID: 0}
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

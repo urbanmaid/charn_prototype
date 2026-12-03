@@ -1,11 +1,17 @@
 using System.Collections;
 using UnityEngine;
+using UnityEngine.Video;
 
 public class InteractMessegeArea : IInteractiveObjectController
 {
     [Header("Content")]
+    [SerializeField, TextArea(3, 10)] private string title = "TITLE";
     [SerializeField, TextArea(3, 10)] private string content = "SAMPLE TEXT";
-    [SerializeField] private float duration = 4f;
+    [SerializeField] private VideoClip videoClip;
+
+    [Header("Status")]
+    [SerializeField] private bool passed = false;
+    private float duration = 4f;
     
     private Coroutine interactionCoroutine;
 
@@ -13,6 +19,8 @@ public class InteractMessegeArea : IInteractiveObjectController
     {
         if(other.CompareTag("Player"))
         {
+            if(passed) return;
+
             if(interactionCoroutine != null) 
             {
                 StopCoroutine(interactionCoroutine);
@@ -40,9 +48,26 @@ public class InteractMessegeArea : IInteractiveObjectController
 
     public override void ToggleInteractiveObject(bool active)
     {
-        if(HUDTips.instance)
+        if(!passed)
         {
-            HUDTips.instance.ShowTips(active ? content : "");
+            passed = true;
+        }
+        
+        if(videoClip != null)
+        {
+            // The delayed exit of a previous area must not reopen its video or
+            // dismiss a newer tip. Video tips remain until explicitly dismissed.
+            if(active && HUDTipsOverlay.instance)
+            {
+                HUDTipsOverlay.instance.ShowTips(videoClip, title, content);
+            }
+        }
+        else
+        {
+            if(HUDTips.instance)
+            {
+                HUDTips.instance.ShowTips(active ? content : "");
+            }
         }
     }
 }

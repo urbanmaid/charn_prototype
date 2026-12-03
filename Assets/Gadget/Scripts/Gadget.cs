@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.InputSystem;
 
 public class Gadget : MonoBehaviour
@@ -14,6 +14,19 @@ public class Gadget : MonoBehaviour
     public bool IsConsumed { get; private set; }
     public void MarkConsumed() => IsConsumed = true;
     public int OverrideValue => overrideValueOfEffect;
+    public bool MayBeMissingFromOlderStageSaves { get; private set; }
+    public event System.Action<PlayerGadgetManager> PickedUp;
+
+    public void InitializeRuntimeGadget(GadgetData data, string displayName, Sprite displayIcon,
+        string definitionId, bool mayBeMissingFromOlderStageSaves = false)
+    {
+        gadgetdata = data;
+        gadgetName = displayName;
+        icon = displayIcon;
+        saveDefinitionId = definitionId;
+        MayBeMissingFromOlderStageSaves = mayBeMissingFromOlderStageSaves;
+        runtimeDataPrepared = true;
+    }
     private bool runtimeDataPrepared;
     public void PrepareRuntimeData()
     {
@@ -73,38 +86,24 @@ public class Gadget : MonoBehaviour
         //������ ������� ���ϱ� ������ ��ü���� �Է��� �޴������ InteractiveWeapon.cs
         if (pickAction.WasPressedThisFrame() && pickable && gadgetManager.CanAddItem())
         {
-            //Debug.Log("���� ȹ��: " + gadgetdata.itemName);
-            pickable = false;
-
-            if(gadgetManager == null)
-            {
-                SetPlayerGadgetManager();
-            }
-
-            if(gadgetManager)
-            {
-                PrepareRuntimeData();
-                gadgetManager.EnrollGadget(gameObject);
-            }
-            else
-            {
-                Debug.LogWarning("Cannot find gadget manager of player");
-                return;
-            }
-
-            if(gadgetdata != null && gadgetManager.GetGadgetInventory() != null)
-            {
-                gadgetManager.GetGadgetInventory().AddItem(gadgetdata);
-            }
-            else
-            {
-                Debug.LogWarning("Gadget Data is null");
-            }
-            
-
-            gameObject.SetActive(false);
-            //gadgetManager.GetGadgetInventory().GetComponent<Inventory>()?.AddItem(gadgetdata);
+            TryPickUpBy(gadgetManager);
         }
+    }
+
+    public bool TryPickUpBy(PlayerGadgetManager owner)
+    {
+        if (owner == null || IsConsumed || !gameObject.activeSelf || !owner.CanAddItem()) return false;
+        if (owner.CaptureGadgetObjects().Contains(gameObject)) return false;
+        PrepareRuntimeData();
+        gadgetManager = owner;
+        player = owner.gameObject;
+        pickable = false;
+        owner.EnrollGadget(gameObject);
+        if (gadgetdata != null && owner.GetGadgetInventory() != null)
+            owner.GetGadgetInventory().AddItem(gadgetdata);
+        gameObject.SetActive(false);
+        PickedUp?.Invoke(owner);
+        return true;
     }
 
     void OnTriggerEnter(Collider other)

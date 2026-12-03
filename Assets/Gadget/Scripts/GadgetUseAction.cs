@@ -4,6 +4,9 @@ using UnityEngine;
 [Serializable]
 public abstract class GadgetUseAction
 {
+    /// <summary>Reusable utility actions can keep their gadget after a successful activation.</summary>
+    public virtual bool ConsumeAfterUse => true;
+
     protected abstract bool OnExecute(
         GameObject target);
 

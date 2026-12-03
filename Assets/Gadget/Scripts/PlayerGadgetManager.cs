@@ -8,7 +8,7 @@ public class PlayerGadgetManager : MonoBehaviour
 {
     [Header("Gadget Settings")]
     [SerializeField] private List<GameObject> gadgets = new List<GameObject>();
-    private const int MAX_GADGETS = 4;
+    private const int MAX_GADGETS = 16;
     private readonly int gadgetsFrontIndex = 0;
 
     [SerializeField] private List<GameObject> externalManagersToTransfer = new List<GameObject>();
@@ -225,6 +225,13 @@ public class PlayerGadgetManager : MonoBehaviour
         {
             Debug.LogFormat("Gadget {0} used successfully", gadget.gadgetName);
 
+            if (gadgetData.command != null && !gadgetData.command.ConsumeAfterUse)
+            {
+                OnGadgetOrderChanged?.Invoke(GetCurrentGadgetDatas());
+                OnShowingItemName?.Invoke();
+                return;
+            }
+
             // [수정] 1. 삭제할 실제 게임 오브젝트를 먼저 변수에 안전하게 보관합니다.
             GameObject objToDestroy = gadgets[gadgetsFrontIndex];
 
@@ -293,6 +300,21 @@ public class PlayerGadgetManager : MonoBehaviour
     }
 
     public bool CanAddItem() => gadgets.Count < MAX_GADGETS;
+    public bool SelectGadget(GameObject gadgetObject)
+    {
+        if (gadgetObject == null) return false;
+        int index = gadgets.IndexOf(gadgetObject);
+        if (index < 0) return false;
+        if (index > 0)
+        {
+            gadgets.RemoveAt(index);
+            gadgets.Insert(0, gadgetObject);
+            RefreshInventoryData();
+            OnGadgetOrderChanged?.Invoke(GetCurrentGadgetDatas());
+            OnShowingItemName?.Invoke();
+        }
+        return true;
+    }
     public void EnrollTeamGadgetManager(GameObject managerObject) => externalManagersToTransfer.Add(managerObject);
     public Inventory GetGadgetInventory() => gadgetInventory;
 

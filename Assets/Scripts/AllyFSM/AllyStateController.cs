@@ -73,6 +73,36 @@ public sealed class AllyStateController : MonoBehaviour, IPersonaReceiver, IAlly
     public StateController CombatController => combatController;
     public GameObject EnemyTarget => enemyTarget;
 
+    // 교환 직전의 AI 인지 위치만 읽는다. 적의 실제 위치 추적이나 FSM 전환은 수행하지 않는다.
+    public bool TryGetCombatFacing(out Vector3 direction)
+    {
+        direction = Vector3.zero;
+        if (!ResolveCombatController()) return false;
+        var controller = combatController;
+        var state = controller.currentState;
+        if (!isActiveAndEnabled || !controller.isActiveAndEnabled || controller.IsRegrouping ||
+            controller.IsAnimationResetPending || controller.IsCheckingDamageDirection ||
+            !controller.HasKnownTarget || state == null || state.actions == null) return false;
+
+        bool engaging = state.coverPhase != CoverPhase.None;
+        foreach (var action in state.actions)
+        {
+            // 과거 표적이 남아 있어도 추종·탐색 상태에서는 시선을 빼앗지 않는다.
+            if (action is FollowPlayerAction || action is PatrolAction || action is SearchAction) return false;
+            if (action is AttackAction || action is FocusMoveAction || action is SpotFocusAction ||
+                action is ReloadAction || action is GoToShotSpotAction) engaging = true;
+        }
+        if (!engaging) return false;
+
+        Vector3 offset = controller.personalTarget - controller.GetAimPoint();
+        if (!float.IsFinite(offset.x) || !float.IsFinite(offset.y) || !float.IsFinite(offset.z) ||
+            !float.IsFinite(offset.sqrMagnitude) || new Vector2(offset.x, offset.z).sqrMagnitude < 0.0001f)
+            return false;
+        direction = offset.normalized;
+        // 카메라 API와 같은 수평 기준을 사용해 거의 수직인 방향의 부분 적용을 막는다.
+        return new Vector2(direction.x, direction.z).sqrMagnitude >= 0.00000001f;
+    }
+
     public AmmoRuntimeStatus CaptureAmmoStatus()
     {
         var status = hasTransferredAmmo ? transferredAmmo : new AmmoRuntimeStatus

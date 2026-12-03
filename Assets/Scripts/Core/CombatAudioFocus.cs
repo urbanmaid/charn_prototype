@@ -39,7 +39,7 @@ public sealed class CombatAudioFocus : MonoBehaviour
         focus.until = Time.time + 0.4f;
     }
 
-    public static void PlayThreat(AudioClip clip, Vector3 point, float volume)
+    public static void PlayThreat(AudioClip clip, Vector3 point, float volume, UnityEngine.Audio.AudioMixerGroup mixerGroup)
     {
         if (!clip) return;
         Notify(point);
@@ -71,7 +71,7 @@ public sealed class CombatAudioFocus : MonoBehaviour
         audio.volume = volume;
         audio.spatialBlend = 1f;
         audio.priority = Camera.main && Vector3.Distance(Camera.main.transform.position, point) <= 18f ? 64 : 160;
-        audio.outputAudioMixerGroup = SkillSfx.MixerGroup;
+        audio.outputAudioMixerGroup = mixerGroup;
         audio.Play();
 
     }

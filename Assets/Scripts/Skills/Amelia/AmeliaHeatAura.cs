@@ -21,6 +21,12 @@ public class AmeliaHeatAura : MonoBehaviour
     /// <summary> Start (or re-ignite) the heat aura on a character. </summary>
     public static AmeliaHeatAura Ignite(Transform target)
     {
+        if (target == null) return null;
+        var health = target.GetComponent<HealthManager>();
+        var supply = target.GetComponent<SupplyBuffs>();
+        // The forge arrival is delayed; it must not recreate an already-ended buff.
+        if ((health != null && health.dead && ReviveWindow.TimeLeft(health, ReviveWindow.Duration) <= 0f) ||
+            (supply != null && !supply.Has("reinforced"))) return null;
         AmeliaHeatAura aura = null;
         foreach (AmeliaHeatAura a in FindObjectsByType<AmeliaHeatAura>(FindObjectsInactive.Exclude))
             if (a.target == target && a.endTime < 0f) aura = a;
@@ -50,6 +56,12 @@ public class AmeliaHeatAura : MonoBehaviour
 
     public void End()
     {
+        var health = target != null ? target.GetComponent<HealthManager>() : null;
+        if (health != null && health.dead && ReviveWindow.TimeLeft(health, ReviveWindow.Duration) <= 0f)
+        {
+            StopOn(target);
+            return;
+        }
         if (endTime >= 0f) return;
         endTime = time;
         if (embers != null) embers.StopSoon(0.6f);
@@ -67,7 +79,8 @@ public class AmeliaHeatAura : MonoBehaviour
         time += Time.deltaTime;
 
         Camera cam = Camera.main;
-        Vector3 chest = target.position + Vector3.up * 1.2f;
+        Vector3 chest = ChestPosition(target);
+        if (embers != null) embers.transform.position = chest;
         Vector3 toCam = cam != null ? (cam.transform.position - chest).normalized : -target.forward;
         Vector3 pos = chest + toCam * 0.28f;                        // Just in front of the chest, facing the camera
         emblem.transform.position = pos;
@@ -99,6 +112,34 @@ public class AmeliaHeatAura : MonoBehaviour
         c.a = Mathf.Clamp01(alpha);
         block.SetColor("_BaseColor", c);
         emblem.SetPropertyBlock(block);
+    }
+
+    public static Vector3 ChestPosition(Transform body)
+    {
+        var animator = body.GetComponent<Animator>();
+        if (animator != null && animator.avatar != null && animator.isHuman)
+        {
+            Transform bone = animator.GetBoneTransform(HumanBodyBones.UpperChest);
+            if (bone == null) bone = animator.GetBoneTransform(HumanBodyBones.Chest);
+            if (bone == null) bone = animator.GetBoneTransform(HumanBodyBones.Spine);
+            if (bone != null) return bone.position;
+        }
+        foreach (var renderer in body.GetComponentsInChildren<SkinnedMeshRenderer>())
+            if (renderer.enabled) return renderer.bounds.center;
+        return body.position + Vector3.up * 1.2f;
+    }
+
+    public static void StopOn(Transform body)
+    {
+        foreach (var aura in FindObjectsByType<AmeliaHeatAura>(FindObjectsInactive.Include))
+        {
+            if (aura.target != body) continue;
+            aura.endTime = aura.time;
+            SkillOverlay.Remove(body.gameObject, "reinforced");
+            if (aura.embers != null) Destroy(aura.embers.gameObject);
+            aura.embers = null;
+            Destroy(aura.gameObject);
+        }
     }
 
     private void OnDestroy()
