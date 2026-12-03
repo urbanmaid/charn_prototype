@@ -78,12 +78,22 @@ public class InputSensitivityController : MonoBehaviour
 
     private void OnEnable()
     {
-        if (sensitivitySlider != null) sensitivitySlider.onValueChanged.AddListener(SetValue);
+        if (sensitivitySlider != null) sensitivitySlider.onValueChanged.AddListener(OnSliderChanged);
     }
 
     private void OnDisable()
     {
-        if (sensitivitySlider != null) sensitivitySlider.onValueChanged.RemoveListener(SetValue);
+        if (sensitivitySlider != null) sensitivitySlider.onValueChanged.RemoveListener(OnSliderChanged);
+    }
+
+    [SerializeField] private bool applyOnConfirmation;
+    public void ResetSlider() => sensitivitySlider.value = CurrentValue;
+    public void ApplySlider() => SetValue(sensitivitySlider.value);
+
+    private void OnSliderChanged(float value)
+    {
+        if (applyOnConfirmation) valueText.text = value.ToString("0.00", CultureInfo.InvariantCulture);
+        else SetValue(value);
     }
 
     public void SetValue(float value) => SetValueInternal(value, true);

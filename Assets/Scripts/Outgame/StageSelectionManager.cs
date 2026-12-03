@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
@@ -335,6 +335,7 @@ public class StageSelectionManager : MonoBehaviour, IMenuSceneUIUnit
                 ? null
                 : activeSaveDataManager.GetStageClearInfo(stageUnit.StageMetaData);
             stageUnit.DisplayClearInfo(clearInfo, rankTitles);
+            if (stageUnit == focusedStageUnit) detailedInfoDisplayUnit?.DisplayClearInfo(clearInfo, rankTitles);
         }
     }
 

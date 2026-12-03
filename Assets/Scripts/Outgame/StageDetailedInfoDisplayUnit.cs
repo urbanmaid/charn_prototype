@@ -33,7 +33,6 @@ public class StageDetailedInfoDisplayUnit : MonoBehaviour
 
     [Header("Stage Clear Information")]
     [SerializeField] private TextMeshProUGUI clearTimeText;
-    [SerializeField] private Image[] rankConditionImages = new Image[RankConditionCount];
     [SerializeField] private TextMeshProUGUI rankText;
     [SerializeField] private GameObject rankTextBox;
 
@@ -46,42 +45,27 @@ public class StageDetailedInfoDisplayUnit : MonoBehaviour
     }
 
     /// <summary>
-    /// 클리어 시간과 3개의 랭크 조건 달성 상태를 상세 UI에 표시한다.
-    /// rankConditions[0]은 스테이지 클리어 여부이고, 나머지는 추가 클리어 조건이다.
+    /// 선택한 세이브의 클리어 여부와 시간을 표시한다.
     /// </summary>
     public void DisplayClearInfo(StageClearInfo clearInfo)
     {
         DisplayClearInfo(clearInfo, null);
     }
 
-    /// <summary>
-    /// 클리어 시간과 랭크 조건, 설정된 랭크 칭호를 상세 UI에 표시한다.
-    /// rankTitles는 Achieved, Stunning, Perfect, Outstanding 순서로 전달한다.
-    /// </summary>
     public void DisplayClearInfo(StageClearInfo clearInfo, string[] rankTitles)
     {
         bool isCleared = clearInfo != null && clearInfo.IsCleared;
 
-        for (int i = 0; i < RankConditionCount; i++)
-        {
-            bool conditionMet = isCleared && clearInfo.GetRankCondition(i);
-
-            if (rankConditionImages != null && i < rankConditionImages.Length && rankConditionImages[i] != null)
-            {
-                rankConditionImages[i].enabled = conditionMet;
-            }
-        }
-
         if (clearTimeText != null)
         {
-            clearTimeText.text = isCleared && clearInfo.clearTimeSeconds >= 0f
+            clearTimeText.text = isCleared && clearInfo.clearTimeSeconds >= 0f && clearInfo.clearTimeSeconds < TimeSpan.MaxValue.TotalSeconds
                 ? $"{FormatClearTime(clearInfo.clearTimeSeconds)}"
                 : "--:--.---";
         }
 
         if (rankText != null)
         {
-            rankText.text = isCleared ? GetRankTitle(clearInfo, rankTitles) : string.Empty;
+            rankText.text = isCleared ? "clear" : string.Empty;
         }
 
         if (rankTextBox != null)
@@ -90,13 +74,6 @@ public class StageDetailedInfoDisplayUnit : MonoBehaviour
         }
     }
 
-    private void OnValidate()
-    {
-        if (rankConditionImages == null || rankConditionImages.Length != RankConditionCount)
-        {
-            Array.Resize(ref rankConditionImages, RankConditionCount);
-        }
-    }
 
     public static string GetRankTitle(StageClearInfo clearInfo, string[] rankTitles)
     {
@@ -133,6 +110,6 @@ public class StageDetailedInfoDisplayUnit : MonoBehaviour
     private static string FormatClearTime(float clearTimeSeconds)
     {
         TimeSpan time = TimeSpan.FromSeconds(clearTimeSeconds);
-        return $"{time.Minutes:00}:{time.Seconds:00}.{time.Milliseconds:00}";
+        return $"{(long)time.TotalMinutes:00}:{time.Seconds:00}.{time.Milliseconds:000}";
     }
 }
