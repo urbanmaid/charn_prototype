@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -18,7 +18,9 @@ public sealed class PauseUIController : MonoBehaviour
 
     [Header("Buttons")]
     [SerializeField] private Button resumeButton;
-    [SerializeField] private Button statisticsButton;
+    [UnityEngine.Serialization.FormerlySerializedAs("statisticsButton")]
+    [SerializeField] private Button manualButton;
+    private PausePanels panels;
     [SerializeField] private Button settingsButton;
     [SerializeField] private Button returnToMenuButton;
     [SerializeField] private string menuScenePath = "Assets/Scenes/Outgame/Menu.unity";
@@ -50,8 +52,17 @@ public sealed class PauseUIController : MonoBehaviour
         if (pauseGroup == null) pauseGroup = GetComponent<CanvasGroup>();
         SetVisible(false);
         Bind(resumeButton, ResumeGame);
-        Bind(statisticsButton, ShowStatistics);
+        Bind(manualButton, ShowManual);
         Bind(settingsButton, ShowSettings);
+        if (manualButton != null && settingsButton != null)
+        {
+            var label = manualButton.GetComponentInChildren<TMPro.TMP_Text>(true);
+            if (label != null) label.text = "조작키 설명서";
+            var parent = manualButton.GetComponentInParent<Canvas>(true);
+            var prefab = Resources.Load<PausePanels>("Controls/PausePanels");
+            if (parent != null && prefab != null)
+                panels = Instantiate(prefab, parent.transform, false);
+        }
         Bind(returnToMenuButton, ReturnToMenu);
     }
 
@@ -144,7 +155,7 @@ public sealed class PauseUIController : MonoBehaviour
     private void OnDestroy()
     {
         Unbind(resumeButton, ResumeGame);
-        Unbind(statisticsButton, ShowStatistics);
+        Unbind(manualButton, ShowManual);
         Unbind(settingsButton, ShowSettings);
         Unbind(returnToMenuButton, ReturnToMenu);
     }
@@ -181,16 +192,15 @@ public sealed class PauseUIController : MonoBehaviour
     public void TogglePause()
     {
         if (lastToggleFrame == Time.frameCount || !isActiveAndEnabled) return;
-        // The opening scene reads a held Esc as "skip".
-        if (!IsPaused && KeyRecoveryCrashCutscene.BlocksPause) return;
         lastToggleFrame = Time.frameCount;
-        if (IsPaused) ResumeGame();
+        if (IsPaused && panels != null && panels.IsOpen) ClosePanel();
+        else if (IsPaused) ResumeGame();
         else PauseGame();
     }
 
     public void PauseGame()
     {
-        if (IsPaused || !isActiveAndEnabled || RecoverySuspended) return;
+        if (IsPaused || !isActiveAndEnabled || KeyRecoveryCrashCutscene.BlocksPause || RecoverySuspended) return;
         IsPaused = true;
         previousCursorLock = Cursor.lockState;
         previousCursorVisible = Cursor.visible;
@@ -214,6 +224,7 @@ public sealed class PauseUIController : MonoBehaviour
     public void ResumeGame()
     {
         if (!IsPaused) return;
+        if (panels != null && panels.IsOpen) ClosePanel();
         IsPaused = false;
         SetVisible(false);
 
@@ -253,8 +264,32 @@ public sealed class PauseUIController : MonoBehaviour
         }
     }
 
-    public void ShowStatistics() => Debug.Log("[PauseUI] 통계 화면을 열었습니다. (미구현)", this);
-    public void ShowSettings() => Debug.Log("[PauseUI] 설정 화면을 열었습니다. (미구현)", this);
+    public void ShowManual() => OpenPanel(true);
+    public void ShowSettings() => OpenPanel(false);
+
+    private void OpenPanel(bool manual)
+    {
+        if (!IsPaused || panels == null || panels.IsOpen) return;
+        SetMenuButtonsVisible(false);
+        panels.Open(manual, ClosePanel);
+    }
+
+    private void ClosePanel()
+    {
+        bool manual = panels.ManualIsOpen;
+        panels.Close();
+        SetMenuButtonsVisible(true);
+        if (EventSystem.current != null)
+            EventSystem.current.SetSelectedGameObject((manual ? manualButton : settingsButton).gameObject);
+    }
+
+    private void SetMenuButtonsVisible(bool visible)
+    {
+        resumeButton.gameObject.SetActive(visible);
+        manualButton.gameObject.SetActive(visible);
+        settingsButton.gameObject.SetActive(visible);
+        returnToMenuButton.gameObject.SetActive(visible);
+    }
 
     public void ReturnToMenu()
     {

@@ -12,6 +12,11 @@ public class ControlManualManager : MonoBehaviour
         BindActionButtons();
     }
 
+    void OnDisable()
+    {
+        if (closeButton != null) closeButton.onClick.RemoveListener(HideLayer);
+    }
+
     public void ShowLayer()
     {
         /*
@@ -43,6 +48,8 @@ public class ControlManualManager : MonoBehaviour
             return;
         }
 
+        if (visible && controlManualGroup.TryGetComponent(out ControlManualPages pages))
+            pages.ShowFirstPage();
         controlManualGroup.alpha = visible ? 1f : 0f;
         controlManualGroup.interactable = visible;
         controlManualGroup.blocksRaycasts = visible;

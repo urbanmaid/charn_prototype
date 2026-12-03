@@ -26,6 +26,20 @@ public static class StageSaveSession
         SlotApplicationClock.Ensure();
     }
 
+    public static bool TryMarkKeyRecoveryIntroSeen(string saveId, out string error)
+    {
+        if (!TryReadSlot(out var slot, out error)) return false;
+        if (slot.saveId != saveId) { error = "Cutscene save slot changed."; return false; }
+        if (slot.keyRecoveryIntroSeen) return true;
+        try
+        {
+            slot.keyRecoveryIntroSeen = true;
+            AtomicSaveFile.Write(selectedPath, JsonUtility.ToJson(slot, true));
+            return true;
+        }
+        catch (Exception exception) { error = exception.Message; return false; }
+    }
+
     public static bool TryReadStage(string stageId, out StageSaveData stage, out string error)
     {
         stage = null;

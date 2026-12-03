@@ -34,6 +34,13 @@ public sealed class AudioMixerSettingController : MonoBehaviour
         SetValue(GetInitialValue(), false);
     }
 
+    // Unity initializes exposed mixer parameters after Awake/OnEnable.
+    private void Start() => ApplyMixerVolume(CurrentValue);
+
+    [SerializeField] private bool applyOnConfirmation;
+    public void ResetSlider() => volumeSlider.value = CurrentValue;
+    public void ApplySlider() => SetValue(volumeSlider.value);
+
     private void OnEnable()
     {
         CacheReferences();
@@ -67,7 +74,8 @@ public sealed class AudioMixerSettingController : MonoBehaviour
 
     private void OnSliderValueChanged(float value)
     {
-        SetValue(value);
+        if (applyOnConfirmation) UpdateValueText(Mathf.RoundToInt(value));
+        else SetValue(value);
     }
 
     private void SetValue(int value, bool persist)

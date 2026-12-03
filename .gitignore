@@ -723,3 +723,9 @@ crashlytics-build.properties
 # Gadget publication restored by user decision (2026-12-03)
 !/Assets/Gadget/Scripts/Gadget.cs
 !/Assets/Gadget/Scripts/Gadget.cs.meta
+
+# Reviewed UI source additions 2026-12-04
+!/Assets/Scripts/Outgame/ControlManualPages.cs
+!/Assets/Scripts/Outgame/ControlManualPages.cs.meta
+!/Assets/Scripts/UI/PausePanels.cs
+!/Assets/Scripts/UI/PausePanels.cs.meta

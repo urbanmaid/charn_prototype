@@ -10,7 +10,7 @@ using UnityEngine.Rendering.Universal;
 /// then a formation of three fleeing helicopters is shot down and scatters the recovery boxes, two from each; the
 /// camera stays with the leader, which falls onto the supply pipe in the yard and tears it open;
 /// the gas escapes from the broken network, which is why shutting the central valve stops it.
-/// It runs once per application session with the game clock stopped; holding Esc (or the pad's Start) skips it.
+/// It runs once per save slot with the game clock stopped; holding Esc (or the pad's Start) skips it.
 /// </summary>
 [DisallowMultipleComponent]
 public sealed class KeyRecoveryCrashCutscene : MonoBehaviour
@@ -33,14 +33,16 @@ public sealed class KeyRecoveryCrashCutscene : MonoBehaviour
     /// <summary>Seconds into the scene; negative while nothing is playing.</summary>
     public static float Elapsed { get; private set; } = -1;
     /// <summary>True while the scene owns the Esc key, so the pause menu must leave it alone.</summary>
-    public static bool BlocksPause => Elapsed >= 0;
+    public static bool BlocksPause => inputOwner != null;
     private const float SkipHold = 1.4f;
     private float skipProgress;
     private Texture2D skipRing;
-    private static bool shown;
+    private static KeyRecoveryCrashCutscene inputOwner;
+    private string saveId;
+    private PauseUIController pause;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-    private static void ResetSession() { shown = false; Elapsed = -1; }
+    private static void ResetSession() { inputOwner = null; Elapsed = -1; }
 
     private KeyRecoveryFuelControl control;
     private Camera view, gameCamera;
@@ -69,7 +71,7 @@ public sealed class KeyRecoveryCrashCutscene : MonoBehaviour
         get { Vector3 way = HitPoint - FlightStart; way.y = 0; return way.normalized; }
     }
     private Vector3 missileAim;
-    private bool launched, chained, scattered, uiShown;
+    private bool launched, chained, scattered;
     private readonly List<Box> boxes = new List<Box>();
 
     private sealed class Box
@@ -97,10 +99,24 @@ public sealed class KeyRecoveryCrashCutscene : MonoBehaviour
     private int smoothFrames, beat;
     private bool playing;
 
-    private void Start()
+    private void Awake()
     {
         control = GetComponent<KeyRecoveryFuelControl>();
-        if (shown || !control || !control.LeakActive || !control.CrashSite) { Destroy(this); return; }
+        if (BlocksPause || !control || !control.LeakActive || !control.CrashSite) { Destroy(this); return; }
+        if (StageSaveSession.HasSelection)
+        {
+            if (!StageSaveSession.TryReadSlot(out var slot, out string error))
+            {
+                Debug.LogWarning(error, this);
+                Destroy(this);
+                return;
+            }
+            if (slot.keyRecoveryIntroSeen) { Destroy(this); return; }
+            saveId = slot.saveId;
+        }
+        // The opening black screen owns the same input as playback.
+        inputOwner = this;
+        pause = FindAnyObjectByType<PauseUIController>();
         stage = new GameObject("Crash cutscene").transform;
         stage.SetParent(transform, false);
         waitingSince = Time.unscaledTime;
@@ -108,16 +124,8 @@ public sealed class KeyRecoveryCrashCutscene : MonoBehaviour
 
     private void Update()
     {
-        if (!control) return;
+        if (inputOwner != this || !control) return;
         if (!playing) { WaitForStage(); return; }
-        var pause = FindAnyObjectByType<PauseUIController>();
-        bool paused = pause && pause.IsPaused;
-        if (paused != uiShown)
-        {
-            uiShown = paused;
-            foreach (var canvas in hiddenCanvases) if (canvas) canvas.enabled = paused;
-        }
-        if (paused) return;
         Time.timeScale = 0;
         // The gauge fills while the key stays down and drains when it is let go.
         bool holding = (Keyboard.current != null && Keyboard.current.escapeKey.isPressed) ||
@@ -135,6 +143,7 @@ public sealed class KeyRecoveryCrashCutscene : MonoBehaviour
     // Starts behind a black screen once the stage is ready and frames arrive steadily.
     private void WaitForStage()
     {
+        if (pause && pause.IsPaused) return;
         float waited = Time.unscaledTime - waitingSince;
         var initializer = FindAnyObjectByType<StageSceneInitializer>();
         if (!initializer || !initializer.IsStageInitialized) { if (waited > 30) Finish(); return; }
@@ -158,7 +167,7 @@ public sealed class KeyRecoveryCrashCutscene : MonoBehaviour
         gameCamera = Camera.main;
         var flying = Resources.Load<GameObject>("MissionProps/KeyRecoveryFlyingHeli");
         if (!gameCamera || !flying) { Finish(); return; }
-        shown = true; playing = true; Elapsed = 0;
+        playing = true; Elapsed = 0;
 
         view = new GameObject("Cutscene camera").AddComponent<Camera>();
         view.transform.SetParent(stage, false);
@@ -932,30 +941,34 @@ public sealed class KeyRecoveryCrashCutscene : MonoBehaviour
 
     private void Finish()
     {
-        shown = true;
-        Restore();
+        // Preparation can abort here too. Only completed or skipped playback counts.
+        if (playing && saveId != null && !StageSaveSession.TryMarkKeyRecoveryIntroSeen(saveId, out string error))
+            Debug.LogWarning("Could not save key recovery intro: " + error, this);
         Destroy(this);
     }
 
-    private void OnDisable() => Restore();
+    private void OnDisable()
+    {
+        if (inputOwner != this) return;
+        Restore();
+        inputOwner = null;
+    }
 
     private void OnDestroy()
     {
-        Restore();
         foreach (var item in owned) if (item) Destroy(item);
         if (stage) Destroy(stage.gameObject);
     }
 
     private void OnGUI()
     {
-        if (!control || (!playing && Elapsed >= 0)) return;
+        if (inputOwner != this || !control || (pause && pause.IsPaused)) return;
         GUI.depth = -1000;
-        if (uiShown) return;
         float width = Screen.width, height = Screen.height;
         if (!playing)
         {
             // Hold a black screen until the scene can start.
-            if (stage && !shown) Shade(new Rect(0, 0, width, height), 1);
+            if (stage) Shade(new Rect(0, 0, width, height), 1);
             return;
         }
         // Letterbox and fades only: the pictures tell the story without captions.

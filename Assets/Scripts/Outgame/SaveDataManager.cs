@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Globalization;
@@ -36,6 +36,7 @@ public class SaveDataManager : MonoBehaviour, IMenuSceneUIUnit
         public string saveName = string.Empty;
         public string saveId = string.Empty;
         //public string userName = string.Empty;
+        public bool keyRecoveryIntroSeen;
         public double totalApplicationSeconds;
         public int au;
         public int userLevel = 1;
@@ -85,13 +86,25 @@ public class SaveDataManager : MonoBehaviour, IMenuSceneUIUnit
     /// </summary>
     public StageClearInfo GetStageClearInfo(StageMetaData stageMetaData)
     {
-        if (data == null || stageMetaData == null || data.stageClearInfos == null)
-        {
-            return null;
-        }
+        if (data == null || stageMetaData == null) return null;
+        string id = stageMetaData.StageId;
+        var stage = data.stageProgress?.Find(entry => entry != null && entry.stageId == id);
+        var clear = stage?.results?.FindLast(result => result != null && result.stageCompleted && !result.stageFailed);
+        if (clear == null)
+            return data.stageClearInfos?.Find(info => info != null && info.stageId == id);
 
-        return data.stageClearInfos.Find(clearInfo =>
-            clearInfo != null && clearInfo.stageId == stageMetaData.StageId);
+        // The result screen totals successful mission times for this run.
+        var info = new StageClearInfo { stageId = id };
+        info.rankConditions[0] = true;
+        if (clear.completedMissions == null || clear.completedMissions.Count == 0) return info;
+        double seconds = 0;
+        foreach (var mission in clear.completedMissions)
+        {
+            if (mission == null || !double.IsFinite(mission.seconds) || mission.seconds < 0) return info;
+            seconds += mission.seconds;
+        }
+        if (seconds < TimeSpan.MaxValue.TotalSeconds) info.clearTimeSeconds = (float)seconds;
+        return info;
     }
 
     /// <summary>
@@ -484,6 +497,7 @@ public class SaveDataManager : MonoBehaviour, IMenuSceneUIUnit
         if (existing == null || existing.saveId != data.saveId) return false;
         if (proposed == null || proposed.saveId != data.saveId) return false;
         var candidate = JsonUtility.FromJson<SaveData>(JsonUtility.ToJson(proposed));
+        candidate.keyRecoveryIntroSeen |= existing.keyRecoveryIntroSeen;
         candidate.lastPlayedDate = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
         if (!WriteSaveData(candidate, path)) return false;
         data = candidate;
