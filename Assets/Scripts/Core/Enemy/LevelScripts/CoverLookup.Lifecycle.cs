@@ -11,6 +11,7 @@ namespace EnemyAI
             public GameObject[] objects;
             public readonly List<Vector3[]> points = new List<Vector3[]>();
             public readonly List<int> hashes = new List<int>();
+            public readonly HashSet<Vector3> repeatedPoints = new HashSet<Vector3>();
         }
 
         private sealed class SceneCatalog
@@ -81,6 +82,7 @@ namespace EnemyAI
             covers = null;
             allCoverSpots = null;
             coverHashCodes = null;
+            repeatedCoverPoints = null;
             foreach (StateController controller in catalog.users)
                 if (controller != null) controller.InvalidateCoverGeometry();
         }
@@ -91,9 +93,13 @@ namespace EnemyAI
             // Transform changes during stage spawning must be visible to collider probes.
             Physics.SyncTransforms();
             snapshot = new Snapshot { objects = GetObjectsInLayerMask(mask, catalog.scene) };
+            var seen = new HashSet<Vector3>();
             foreach (GameObject cover in snapshot.objects)
             {
-                snapshot.points.Add(GetSpots(cover, mask));
+                Vector3[] points = GetSpots(cover, mask);
+                snapshot.points.Add(points);
+                foreach (Vector3 point in points)
+                    if (!seen.Add(point)) snapshot.repeatedPoints.Add(point);
                 snapshot.hashes.Add(cover.GetHashCode());
             }
             catalog.masks.Add(mask, snapshot);
@@ -106,6 +112,7 @@ namespace EnemyAI
             covers = snapshot.objects;
             allCoverSpots = snapshot.points;
             coverHashCodes = snapshot.hashes;
+            repeatedCoverPoints = snapshot.repeatedPoints;
         }
 
         private bool Prepare(StateController controller)

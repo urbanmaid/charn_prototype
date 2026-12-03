@@ -22,6 +22,56 @@ public class HUDGadgets : MonoBehaviour
     [SerializeField] private float durationOfShowingFocusedGadget = 0.6f;
     private Coroutine nameDisplayCoroutine;
 
+    private Image cooldownShade;
+    private TextMeshProUGUI cooldownSeconds;
+
+    private void LateUpdate()
+    {
+        var radar = KeyRecoveryRadar.Instance;
+        Image slot = null;
+        if (radar && radar.Icon && radar.CooldownRemaining > 0 && playerGadgetManager && itemSpriteArray != null)
+        {
+            foreach (var icon in itemSpriteArray)
+                if (icon && icon.isActiveAndEnabled && icon.sprite == radar.Icon) { slot = icon; break; }
+        }
+        if (!slot)
+        {
+            if (cooldownShade) cooldownShade.gameObject.SetActive(false);
+            return;
+        }
+
+        if (!cooldownShade)
+        {
+            cooldownShade = new GameObject("Radar cooldown", typeof(RectTransform)).AddComponent<Image>();
+            cooldownShade.sprite = slot.sprite;
+            cooldownShade.type = Image.Type.Filled;
+            cooldownShade.fillMethod = Image.FillMethod.Radial360;
+            cooldownShade.color = new Color(0, 0, 0, .75f);
+            cooldownShade.raycastTarget = false;
+            cooldownSeconds = new GameObject("Seconds", typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
+            StretchToSlot(cooldownSeconds.rectTransform, cooldownShade.rectTransform);
+            if (focusedGadgetText) cooldownSeconds.font = focusedGadgetText.font;
+            cooldownSeconds.alignment = TextAlignmentOptions.Center;
+            cooldownSeconds.enableAutoSizing = true;
+            cooldownSeconds.fontSizeMin = 8;
+            cooldownSeconds.fontSizeMax = 24;
+            cooldownSeconds.raycastTarget = false;
+        }
+        if (cooldownShade.transform.parent != slot.transform)
+            StretchToSlot(cooldownShade.rectTransform, slot.rectTransform);
+        cooldownShade.gameObject.SetActive(true);
+        cooldownShade.fillAmount = radar.CooldownFraction;
+        cooldownSeconds.SetText("{0}", Mathf.CeilToInt(radar.CooldownRemaining));
+    }
+
+    private static void StretchToSlot(RectTransform rect, RectTransform parent)
+    {
+        rect.SetParent(parent, false);
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = rect.offsetMax = Vector2.zero;
+    }
+
     public void Init(PlayerGadgetManager pG, TeamGadgetManager tG = null)
     {
         OnDestroy();
@@ -68,7 +118,11 @@ public class HUDGadgets : MonoBehaviour
         if (restGadgetArray) restGadgetArray.gameObject.SetActive(true);
     }
 
-    private void OnDisable() => ResetNameDisplay();
+    private void OnDisable()
+    {
+        ResetNameDisplay();
+        if (cooldownShade) cooldownShade.gameObject.SetActive(false);
+    }
 
     void RefreshUI(List<Gadget> data)
     {

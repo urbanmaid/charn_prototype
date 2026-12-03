@@ -63,9 +63,15 @@ namespace EnemyAI
             attemptedCoverPositions.Clear();
         }
 
-        internal bool AlreadyAttemptedCover(Vector3 point) => attemptedCoverPositions.Exists(
-            previous => (previous - point).sqrMagnitude < Mathf.Max(.5f, CoverArrivalTolerance * 2f) *
-                Mathf.Max(.5f, CoverArrivalTolerance * 2f));
+        internal bool AlreadyAttemptedCover(Vector3 point)
+        {
+            if (attemptedCoverPositions.Count == 0) return false;
+            float radius = Mathf.Max(.5f, CoverArrivalTolerance * 2f);
+            float radiusSquared = radius * radius;
+            foreach (Vector3 previous in attemptedCoverPositions)
+                if ((previous - point).sqrMagnitude < radiusSquared) return true;
+            return false;
+        }
 
         private void AdoptCoverAssessment(CoverLookup.CoverCandidate candidate, bool reuse)
         {

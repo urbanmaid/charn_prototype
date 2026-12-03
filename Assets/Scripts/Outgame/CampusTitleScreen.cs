@@ -9,7 +9,7 @@ public sealed class CampusTitleScreen : MonoBehaviour
     [SerializeField] CanvasGroup visibility;
     [SerializeField] Text versionLabel, dialogTitle, dialogBody, dialogCloseLabel;
     [SerializeField] GameObject dialogQuitButton;
-    bool enteredLobby, waitingForPanel;
+    bool waitingForPanel;
     float nextBackgroundRetry;
     bool backgroundWarning;
 
@@ -39,7 +39,9 @@ public sealed class CampusTitleScreen : MonoBehaviour
     }
     public void EnterLobby()
     {
-        enteredLobby = true;
+        StartMenuManager titleMenu = FindAnyObjectByType<StartMenuManager>();
+        if (titleMenu) titleMenu.StopBGM();
+        BackgroundSound.PlayLobbyMusic();
         MenuControllerNavigation.SetPanel(layout, false);
         SetVisible(false);
         GameplayCursor.SetUIOpen(this, false);
@@ -61,16 +63,9 @@ public sealed class CampusTitleScreen : MonoBehaviour
         {
             bool saves = SaveDataManager.Instance && SaveDataManager.Instance.IsManagementVisible;
             bool settings = SettingsManager.Instance && SettingsManager.Instance.IsManagementVisible;
-            if (Input.GetKeyDown(KeyCode.Escape))
-            {
-                if (saves) SaveDataManager.Instance.HideSaveDataManagementLayer();
-                if (settings) SettingsManager.Instance.HideSettingsManagementLayer();
-            }
             if (!saves && !settings) { waitingForPanel = false; SetVisible(true); MenuControllerNavigation.SetPanel(layout, true, ConfirmQuit); }
             return;
         }
-        if (!enteredLobby && root && visibility.alpha > 0 && Input.GetKeyDown(KeyCode.Escape))
-        { if (dialog.gameObject.activeSelf) CloseDialog(); else ConfirmQuit(); }
     }
     public void ShowNotices() => Message("공지사항", "현재 등록된 공지사항이 없습니다.");
     public void ShowGuide() => Message("시작 가이드", "게임 시작으로 로비에 입장하세요.\n\n로드아웃에서 캐릭터 소개와 스킬 정보를 확인하고,\n로비의 게임플레이 메뉴에서 스테이지를 선택할 수 있습니다.");

@@ -1,10 +1,11 @@
-using System;
+﻿using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
 using TMPro;
 
-public class MenuSceneManager : MonoBehaviour
+public class MenuSceneManager : MonoBehaviour, IMenuSceneUIUnit
 {
     public static MenuSceneManager Instance;
 
@@ -26,6 +27,99 @@ public class MenuSceneManager : MonoBehaviour
     [Tooltip("When outer menu is activated, it is hidden.")]
     [SerializeField] private CanvasGroup[] gameplayMenuUICanvasGroup;
 
+    [Header("Menu Scene Cameras")]
+    [Tooltip("기본 메뉴 카메라. 미지정 시 현재 MainCamera를 사용합니다.")]
+    [SerializeField] private GameObject defaultMenuCamera;
+    [SerializeField] private GameObject wipPageCamera;
+
+    private readonly List<IMenuSceneUIUnit> cameraUnits = new List<IMenuSceneUIUnit>();
+    private readonly List<IMenuSceneUIUnit> visibleCameraUnits = new List<IMenuSceneUIUnit>();
+    private readonly HashSet<GameObject> menuCameras = new HashSet<GameObject>();
+    private bool camerasInitialized;
+
+    // The WIP page is owned by this manager; the base menu uses defaultMenuCamera.
+    public GameObject CameraObject => wipPageCamera;
+    public bool IsMenuSceneUIVisible => isActiveAndEnabled && transformWIPPage != null
+        && transformWIPPage.gameObject.activeInHierarchy;
+
+    public void SetCameraPosOfUIUnit() => ActivateMenuCamera(wipPageCamera);
+
+    private void InitializeMenuCameras()
+    {
+        if (defaultMenuCamera == null && Camera.main != null)
+            defaultMenuCamera = Camera.main.gameObject;
+        if (defaultMenuCamera != null) menuCameras.Add(defaultMenuCamera);
+
+        foreach (MonoBehaviour component in FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include))
+        {
+            if (component.gameObject.scene == gameObject.scene && component is IMenuSceneUIUnit unit)
+                RegisterCameraUnit(unit);
+        }
+        camerasInitialized = true;
+        RefreshMenuCameras();
+    }
+
+    private void RegisterCameraUnit(IMenuSceneUIUnit unit)
+    {
+        if (!cameraUnits.Contains(unit)) cameraUnits.Add(unit);
+        if (unit.CameraObject != null) menuCameras.Add(unit.CameraObject);
+    }
+
+    public void RefreshUIUnitCamera(IMenuSceneUIUnit unit)
+    {
+        if (!(unit is MonoBehaviour component) || component == null
+            || component.gameObject.scene != gameObject.scene) return;
+        RegisterCameraUnit(unit);
+        visibleCameraUnits.Remove(unit);
+        if (unit.IsMenuSceneUIVisible) visibleCameraUnits.Add(unit);
+        if (camerasInitialized) RefreshMenuCameras();
+    }
+
+    // CanvasGroup visibility does not invoke OnEnable/OnDisable. Check it before rendering,
+    // including panels closed by Escape, disabled parents, and destroyed UI components.
+    private void LateUpdate()
+    {
+        if (camerasInitialized) RefreshMenuCameras();
+    }
+
+    private void RefreshMenuCameras()
+    {
+        for (int i = cameraUnits.Count - 1; i >= 0; i--)
+        {
+            IMenuSceneUIUnit unit = cameraUnits[i];
+            if (!(unit is MonoBehaviour component) || component == null)
+            {
+                visibleCameraUnits.Remove(unit);
+                cameraUnits.RemoveAt(i);
+                continue;
+            }
+            if (!unit.IsMenuSceneUIVisible) visibleCameraUnits.Remove(unit);
+            else if (!visibleCameraUnits.Contains(unit)) visibleCameraUnits.Add(unit);
+        }
+
+        for (int i = visibleCameraUnits.Count - 1; i >= 0; i--)
+        {
+            IMenuSceneUIUnit unit = visibleCameraUnits[i];
+            if (unit.CameraObject == null) continue;
+            unit.SetCameraPosOfUIUnit();
+            return;
+        }
+        ActivateMenuCamera(defaultMenuCamera);
+    }
+
+    public void ActivateMenuCamera(GameObject cameraObject)
+    {
+        // Unconfigured scenes keep their existing camera behaviour.
+        if (cameraObject == null) return;
+        menuCameras.Add(cameraObject);
+        foreach (GameObject candidate in menuCameras)
+        {
+            if (candidate != null && candidate != cameraObject && candidate.activeSelf)
+                candidate.SetActive(false);
+        }
+        if (!cameraObject.activeSelf) cameraObject.SetActive(true);
+    }
+
     private const float MenuUIHideDuration = 1.5f;
     private bool isMenuUIHidden;
     private int menuUIHiddenFrame = -1;
@@ -41,7 +135,11 @@ public class MenuSceneManager : MonoBehaviour
         ReleaseMenuCursor();
     }
 
-    private void Start() => ReleaseMenuCursor();
+    private void Start()
+    {
+        ReleaseMenuCursor();
+        InitializeMenuCameras();
+    }
 
     private void OnDisable() => GameplayCursor.SetUIOpen(this, false);
 
@@ -59,7 +157,7 @@ public class MenuSceneManager : MonoBehaviour
 
     private void Awake()
     {
-        if (GetComponent<ControlsGuideUI>() == null) gameObject.AddComponent<ControlsGuideUI>();
+        //if (GetComponent<ControlsGuideUI>() == null) gameObject.AddComponent<ControlsGuideUI>();
         if (GetComponent<CharacterIntroductionUI>() == null) gameObject.AddComponent<CharacterIntroductionUI>();
         if (GetComponent<MenuControllerNavigation>() == null)
         {
@@ -97,8 +195,8 @@ public class MenuSceneManager : MonoBehaviour
 
             // 로컬 복사본을 캡처해 각 버튼이 자신의 쌍을 실행하도록 한다.
             ButtonActionPair menuPair = pair;
-            if (pair.button.name == "Button_Menu_Loadout") RenameButton(pair.button, "PA관리");
-            if (pair.button.name == "Button_Menu_PAManagement") RenameButton(pair.button, "조작키 설명");
+            //if (pair.button.name == "Button_Menu_Loadout") RenameButton(pair.button, "PA관리");
+            //if (pair.button.name == "Button_Menu_PAManagement") RenameButton(pair.button, "조작키 설명");
             pair.button.onClick.AddListener(() => Execute(menuPair));
         }
     }
@@ -192,11 +290,6 @@ public class MenuSceneManager : MonoBehaviour
             GetComponent<CharacterIntroductionUI>().Open();
             return;
         }
-        if (pair.button != null && pair.button.name == "Button_Menu_PAManagement")
-        {
-            GetComponent<ControlsGuideUI>().Open();
-            return;
-        }
         if (!HasAssignedAction(pair.action))
         {
             ShowWIPPage();
@@ -237,6 +330,7 @@ public class MenuSceneManager : MonoBehaviour
         if (transformWIPPage != null)
         {
             transformWIPPage.gameObject.SetActive(true);
+            RefreshUIUnitCamera(this);
             MenuControllerNavigation.SetPanel(transformWIPPage, true, HideWIPPage);
         }
     }
@@ -265,4 +359,11 @@ public class MenuSceneManager : MonoBehaviour
             c.blocksRaycasts = visible;
         }
     }
+}
+
+public interface IMenuSceneUIUnit
+{
+    GameObject CameraObject { get; }
+    bool IsMenuSceneUIVisible { get; }
+    void SetCameraPosOfUIUnit();
 }

@@ -49,6 +49,33 @@ namespace EnemyAI
 
         public int EffectiveMagBullets => Mathf.Max(1, Mathf.CeilToInt(magBullets * MagazineMultiplier));
 
+        private const float ShotTimeTolerance = .001f;
+
+        /// <summary>
+        /// Seconds between AI shots at any frame rate. The baseline is the former frame-counted timing
+        /// at 60 fps: wait until rate/60 per frame reaches 8/60, plus one frame to settle the round.
+        /// </summary>
+        public static float BaseShotInterval(float shotRateFactor) =>
+            shotRateFactor > 0f ? (Mathf.Ceil(8f / shotRateFactor - ShotTimeTolerance) + 1f) / 60f : 0f;
+
+        public float ShotInterval =>
+            classStats != null ? BaseShotInterval(classStats.shotRateFactor) / ShotRateMultiplier : 0f;
+
+        public bool IsShotDue => Time.time >= variables.nextShotAt - ShotTimeTolerance;
+
+        /// <summary> True when the next frame can fire, so the pending round is settled on this one. </summary>
+        public bool IsShotCycleComplete => Time.time + Time.deltaTime >= variables.nextShotAt - ShotTimeTolerance;
+
+        /// <summary> Call right after firing. </summary>
+        public void StartShotCycle()
+        {
+            // While firing continuously, keep the schedule so frame rounding doesn't slow the rate.
+            // After a pause, start again from now instead of catching up with extra shots.
+            bool onSchedule = Time.time - variables.nextShotAt < Time.deltaTime + ShotTimeTolerance;
+            variables.nextShotAt = (onSchedule ? variables.nextShotAt : Time.time) + ShotInterval;
+            variables.shotTimer = Mathf.Max(Time.deltaTime, ShotTimeTolerance);
+        }
+
         public void AddShotRateModifier(float multiplier)
         {
             shotRateModifiers.Add(multiplier);

@@ -29,6 +29,7 @@ public class AllySquadManager : MonoBehaviour
     [Header("UI")]
     [SerializeField] private HUDHighlight playerHUDHighlight;
     [SerializeField] private HUDArrayFSM hUDArrayFSM;
+    [SerializeField] private HUDArrayFSMDistNotifier spacingNotifier;
 
     public PersonaData dataCaster;
     public PersonaData dataTarget;
@@ -39,6 +40,8 @@ public class AllySquadManager : MonoBehaviour
     private PlayerInput boundPlayerInput;
     private InputAction accessSwapAction;
     private InputAction scrollAction;
+    private InputAction swapPreviousAction, swapNextAction;
+    private Gamepad swapGamepad;
     private InputAction regroupAction, spreadAction;
     private float nextSpacingInput;
     private bool swapModeActive;
@@ -93,6 +96,10 @@ public class AllySquadManager : MonoBehaviour
             if (combatRegroup) controller.RequestCombatRegroup(this, ordinal++);
             else controller.SetSquadFollowSpacing(this, followSpacingMode, ordinal++);
         }
+        if (spacingNotifier == null)
+            spacingNotifier = FindAnyObjectByType<HUDArrayFSMDistNotifier>(FindObjectsInactive.Include);
+        if (spacingNotifier != null)
+            spacingNotifier.SetStatus(spread ? HUDArrayFSMDistNotifier.Separation : HUDArrayFSMDistNotifier.Gathering);
         return true;
     }
 
@@ -110,14 +117,36 @@ public class AllySquadManager : MonoBehaviour
 
     private void OnDisable()
     {
+        accessSwapPressed = false;
+        EndSwapMode(false);
         UnbindInputActions();
         CancelFollowSpacingMovement(true);
+        if (spacingNotifier != null) spacingNotifier.SetStatus(HUDArrayFSMDistNotifier.Hidden);
         ClearAutoSwapRequest();
         if (pendingSwapCompletion != null) StopCoroutine(pendingSwapCompletion);
         CompletePendingSwap();
     }
 
     public IReadOnlyList<GameObject> AllPAOnField => allPAOnField;
+
+    private readonly List<Vector3> livingSquadPositions = new();
+    private int squadPositionsFrame = -1;
+
+    internal bool AllLivingMembersOutside(Vector3 origin, float distance)
+    {
+        // All enemies share one sample of the field roster for this frame.
+        if (squadPositionsFrame != Time.frameCount)
+        {
+            squadPositionsFrame = Time.frameCount;
+            livingSquadPositions.Clear();
+            foreach (var member in allPAOnField)
+                if (IsSelectableSwapTarget(member)) livingSquadPositions.Add(member.transform.position);
+        }
+        float distanceSquared = distance * distance;
+        foreach (var position in livingSquadPositions)
+            if ((position - origin).sqrMagnitude < distanceSquared) return false;
+        return livingSquadPositions.Count > 0;
+    }
     public BasicBehaviour CurrentPlayer
     {
         get
@@ -163,6 +192,12 @@ public class AllySquadManager : MonoBehaviour
         RefreshPAList();
         BindInputToCurrentPlayer();
         ProcessAutoSwapRequest();
+        if (swapModeActive && (Time.timeScale <= 0f || !GameplayCursor.AllowsGameplayInput ||
+            (swapGamepad != null && !swapGamepad.added)))
+        {
+            accessSwapPressed = false;
+            EndSwapMode(false);
+        }
         UpdateSelectedPAHighlight();
     }
 
@@ -339,6 +374,10 @@ public class AllySquadManager : MonoBehaviour
         boundPlayerInput = playerInput;
         accessSwapAction = boundPlayerInput.actions.FindAction("AccessSwap", false);
         scrollAction = boundPlayerInput.actions.FindAction("Scroll", false);
+        swapPreviousAction = boundPlayerInput.actions.FindAction("SwapPrevious", false);
+        swapNextAction = boundPlayerInput.actions.FindAction("SwapNext", false);
+        if (swapPreviousAction != null) { swapPreviousAction.performed += OnSwapPrevious; swapPreviousAction.Enable(); }
+        if (swapNextAction != null) { swapNextAction.performed += OnSwapNext; swapNextAction.Enable(); }
         regroupAction = boundPlayerInput.actions.FindAction("SquadRegroup", false);
         spreadAction = boundPlayerInput.actions.FindAction("SquadSpread", false);
         if (regroupAction != null) { regroupAction.performed += OnRegroupPerformed; regroupAction.Enable(); }
@@ -370,6 +409,9 @@ public class AllySquadManager : MonoBehaviour
 
     private void UnbindInputActions()
     {
+        if (swapPreviousAction != null) swapPreviousAction.performed -= OnSwapPrevious;
+        if (swapNextAction != null) swapNextAction.performed -= OnSwapNext;
+        swapPreviousAction = swapNextAction = null;
         if (regroupAction != null) regroupAction.performed -= OnRegroupPerformed;
         if (spreadAction != null) spreadAction.performed -= OnSpreadPerformed;
         regroupAction = spreadAction = null;
@@ -391,7 +433,7 @@ public class AllySquadManager : MonoBehaviour
 
     private void OnAccessSwapStarted(InputAction.CallbackContext context)
     {
-        if (Time.timeScale <= 0f) return;
+        if (Time.timeScale <= 0f || !GameplayCursor.AllowsGameplayInput || pendingSwapTargets != null) return;
         RefreshPAList();
         if (CurrentPlayer == null || allPAOnField.Count < 2)
         {
@@ -399,6 +441,7 @@ public class AllySquadManager : MonoBehaviour
         }
 
         accessSwapPressed = true;
+        swapGamepad = context.control.device as Gamepad;
         accessSwapPressedAt = Time.unscaledTime;
         wasSwapModeActiveBeforePress = swapModeActive;
 
@@ -410,7 +453,8 @@ public class AllySquadManager : MonoBehaviour
 
     private void OnAccessSwapCanceled(InputAction.CallbackContext context)
     {
-        if (Time.timeScale <= 0f)
+        if (Time.timeScale <= 0f || !GameplayCursor.AllowsGameplayInput ||
+            (swapGamepad != null && !swapGamepad.added))
         {
             accessSwapPressed = false;
             EndSwapMode(false);
@@ -424,10 +468,19 @@ public class AllySquadManager : MonoBehaviour
         accessSwapPressed = false;
         float heldTime = Time.unscaledTime - accessSwapPressedAt;
 
-        if (heldTime >= longPressThreshold || wasSwapModeActiveBeforePress)
+        if (swapGamepad != null || heldTime >= longPressThreshold || wasSwapModeActiveBeforePress)
         {
             EndSwapMode(true);
         }
+    }
+
+    private void OnSwapPrevious(InputAction.CallbackContext context) => SelectWithPad(context, -1);
+    private void OnSwapNext(InputAction.CallbackContext context) => SelectWithPad(context, 1);
+    private void SelectWithPad(InputAction.CallbackContext context, int direction)
+    {
+        if (!swapModeActive || !accessSwapPressed || swapGamepad == null ||
+            context.control.device != swapGamepad || Time.timeScale <= 0f || !GameplayCursor.AllowsGameplayInput) return;
+        CycleFocusedPA(direction);
     }
 
     private void OnScrollPerformed(InputAction.CallbackContext context)
@@ -507,6 +560,7 @@ public class AllySquadManager : MonoBehaviour
         }
 
         swapModeActive = false;
+        swapGamepad = null;
         focusedPAIndex = -1;
         UpdateSelectedPAHighlight();
     }
@@ -676,6 +730,13 @@ public class AllySquadManager : MonoBehaviour
         HealthManager targetHealth = target.GetComponent<HealthManager>();
         float? casterDeathTime = ReviveWindow.CaptureDeathTime(casterHealth);
         float? targetDeathTime = ReviveWindow.CaptureDeathTime(targetHealth);
+        // 재집결 취소·페르소나 교체로 표적과 FSM 상태가 바뀌기 전에 방향을 확보한다.
+        Vector3 combatFacing = Vector3.zero;
+        var targetAlly = target.GetComponent<AllyStateController>();
+        var playerMovement = caster.GetComponent<BasicBehaviour>();
+        var playerCamera = playerMovement != null ? playerMovement.GetCamScript : null;
+        bool inheritCombatFacing = playerCamera != null && targetAlly != null &&
+            targetAlly.TryGetCombatFacing(out combatFacing);
         CancelFollowSpacingMovement();
         pendingSwapTargets = new[] { caster, target };
         foreach (GameObject pa in pendingSwapTargets)
@@ -704,6 +765,8 @@ public class AllySquadManager : MonoBehaviour
             pendingSwapPhysics[0] = SuspendSwapPhysics(caster);
             pendingSwapPhysics[1] = SuspendSwapPhysics(target);
 
+            // 이전 위치의 엄폐 경로·카메라 제한이 새 조종 캐릭터에 남지 않게 한다.
+            caster.GetComponent<CoverBehaviour>()?.CancelForControlTransfer();
             SetWorldPose(caster, targetPosition, targetRotation);
             SetWorldPose(target, casterPosition, casterRotation);
             Physics.SyncTransforms();
@@ -721,6 +784,18 @@ public class AllySquadManager : MonoBehaviour
             ResetAnimatorAfterSwap(caster);
             ResetAnimatorAfterSwap(target);
             pendingSwapCompletion = StartCoroutine(CompleteSwapAfterFixedUpdate());
+
+            // 성공한 교환에서만 한 번 적용한다. 공용 완료 함수(체크포인트/중단 정리)에서는 재적용하지 않는다.
+            if (inheritCombatFacing)
+            {
+                Vector3 forward = new Vector3(combatFacing.x, 0f, combatFacing.z).normalized;
+                Quaternion rotation = Quaternion.LookRotation(forward);
+                var body = playerMovement.GetRigidBody;
+                if (body != null) body.rotation = rotation;
+                caster.transform.rotation = rotation;
+                playerMovement.SetLastDirection(forward);
+                playerCamera.SetViewDirection(combatFacing);
+            }
 
             return true;
         }

@@ -363,6 +363,7 @@ public class IEAttackAimPreservation : IngameEffectData
     }
 }
 
+/*
 [Serializable] 
 public class IEAttackMagazine : IngameEffectData
 {
@@ -385,6 +386,7 @@ public class IEAttackMagazine : IngameEffectData
         }
     }
 }
+*/
 
 /// <summary>
 /// Rate of fire. intensity is percent (100 = x2 rate). Works on player(ShootBehaviour) and AI(StateController).

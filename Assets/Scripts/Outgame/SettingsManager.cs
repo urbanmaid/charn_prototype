@@ -3,8 +3,21 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-public class SettingsManager : MonoBehaviour
+public class SettingsManager : MonoBehaviour, IMenuSceneUIUnit
 {
+    [Header("Menu Scene Camera")]
+    [Tooltip("이 UI를 표시할 때 활성화할 카메라 오브젝트. 비워 두면 이전 메뉴 시점을 유지합니다.")]
+    [SerializeField] private GameObject menuSceneCamera;
+
+    public GameObject CameraObject => menuSceneCamera;
+    public bool IsMenuSceneUIVisible => isActiveAndEnabled && settingsManagementGroup != null && settingsManagementGroup.gameObject.activeInHierarchy && settingsManagementGroup.alpha > 0f;
+
+    public void SetCameraPosOfUIUnit()
+    {
+        if (MenuSceneManager.Instance != null)
+            MenuSceneManager.Instance.ActivateMenuCamera(menuSceneCamera);
+    }
+
     public bool IsManagementVisible => settingsManagementGroup != null && settingsManagementGroup.alpha > 0f;
     [Serializable]
     public struct SettingsUnit
@@ -102,6 +115,7 @@ public class SettingsManager : MonoBehaviour
         settingsManagementGroup.alpha = visible ? 1f : 0f;
         settingsManagementGroup.interactable = visible;
         settingsManagementGroup.blocksRaycasts = visible;
+        if (MenuSceneManager.Instance != null) MenuSceneManager.Instance.RefreshUIUnitCamera(this);
         MenuControllerNavigation.SetPanel(settingsManagementGroup.transform, visible, HideSettingsManagementLayer);
 
         if (visible && SaveDataDisplay.Instance != null)

@@ -90,7 +90,7 @@ namespace EnemyAI
             enemyAnimation.anim.SetTrigger("Reload");
             reloading = true;
             if (classStats.reloadSound != null)
-                AudioSource.PlayClipAtPoint(classStats.reloadSound,
+                PlaySoundAtPoint(classStats.reloadSound,
                     enemyAnimation.gunMuzzle != null ? enemyAnimation.gunMuzzle.position : transform.position + Vector3.up, 2f);
             return true;
         }

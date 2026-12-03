@@ -131,13 +131,6 @@ public class FionaGameChangerLog : SkillLogic
                     15f,
                     80f
                 );
-                IEAttackMagazine mag = new IEAttackMagazine();
-                mag.Initialize(
-                    "002659",
-                    EffectDetailType.Move,
-                    15f,
-                    120f
-                );
 
                 // Add to behavior (This will trigger ApplyEffect and the duration Coroutine)
                 iFx.AddIngameEffect(jumpBuff);
@@ -145,7 +138,6 @@ public class FionaGameChangerLog : SkillLogic
                 iFx.AddIngameEffect(ad);
                 iFx.AddIngameEffect(cr);
                 iFx.AddIngameEffect(ap);
-                iFx.AddIngameEffect(mag);
             }
             else
             {

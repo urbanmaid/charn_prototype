@@ -192,6 +192,7 @@ namespace EnemyAI
 
         private void OnDisable()
         {
+            CancelCoverSearch();
             CancelCombatRegroup("Controller disabled");
             // 정지 소유권은 반환하지만 비활성화되는 개체에 새 조준 요청을 예약하지 않는다.
             FinishDamageCheck("Controller disabled", false, false);

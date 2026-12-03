@@ -132,7 +132,7 @@ namespace EnemyAI
                 focusSight = false; Strafing = false; Aiming = false;
                 enemyAnimation.AbortPendingAim(); enemyAnimation.anim.SetBool("Crouch", false);
                 if (currentState != regroupReturnState)
-                { currentState = regroupReturnState; currentState.OnEnableActions(this); }
+                { SetCurrentState(regroupReturnState); currentState.OnEnableActions(this); }
                 CombatRegroupPhase = RegroupPhase.Returning;
                 CombatRegroupReason = "Returning to controlled player";
             }

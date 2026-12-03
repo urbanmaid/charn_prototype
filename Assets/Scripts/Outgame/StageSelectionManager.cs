@@ -2,9 +2,23 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using TMPro;
 
-public class StageSelectionManager : MonoBehaviour
+public class StageSelectionManager : MonoBehaviour, IMenuSceneUIUnit
 {
+    [Header("Menu Scene Camera")]
+    [Tooltip("이 UI를 표시할 때 활성화할 카메라 오브젝트. 비워 두면 이전 메뉴 시점을 유지합니다.")]
+    [SerializeField] private GameObject menuSceneCamera;
+
+    public GameObject CameraObject => menuSceneCamera;
+    public bool IsMenuSceneUIVisible => isActiveAndEnabled && stageSelectionGroup != null && stageSelectionGroup.gameObject.activeInHierarchy && stageSelectionGroup.alpha > 0f;
+
+    public void SetCameraPosOfUIUnit()
+    {
+        if (MenuSceneManager.Instance != null)
+            MenuSceneManager.Instance.ActivateMenuCamera(menuSceneCamera);
+    }
+
     [SerializeField] private CanvasGroup stageSelectionGroup;
     [SerializeField] private Button closeButton;
     [SerializeField] private Button startStageButton;
@@ -58,6 +72,7 @@ public class StageSelectionManager : MonoBehaviour
         }
 
         BindActionButtons();
+        CreateNightModeToggle();
         RefreshStageList();
     }
 
@@ -70,8 +85,102 @@ public class StageSelectionManager : MonoBehaviour
     }
 
 
+    private Image nightTrack, nightBackground;
+    private RectTransform nightKnob;
+    private TMP_Text nightLabel;
+    private readonly List<UnityEngine.Object> nightSwitchArt = new List<UnityEngine.Object>();
+
+    // A switch beside the start button, built from that button so it matches the menu.
+    private void CreateNightModeToggle()
+    {
+        if (startStageButton == null) return;
+        Button toggle = Instantiate(startStageButton, startStageButton.transform.parent);
+        toggle.name = "Night mode toggle";
+        toggle.interactable = true;
+        // The copy must not start the stage.
+        toggle.onClick = new Button.ButtonClickedEvent();
+        toggle.onClick.AddListener(() =>
+        {
+            StageTimeOfDay.NightModeEnabled = !StageTimeOfDay.NightModeEnabled;
+            ShowNightMode();
+        });
+        var rect = (RectTransform)toggle.transform;
+        var start = (RectTransform)startStageButton.transform;
+        rect.sizeDelta = new Vector2(360f, start.sizeDelta.y);
+        rect.anchoredPosition = start.anchoredPosition + Vector2.left * (start.rect.width + 20f);
+
+        nightLabel = toggle.GetComponentInChildren<TMP_Text>(true);
+        foreach (Image image in toggle.GetComponentsInChildren<Image>(true))
+        {
+            if (image.name == "Image") nightTrack = image;
+            else if (nightBackground == null) nightBackground = image;
+        }
+        if (nightTrack == null) return;
+        // The start button's icon becomes the track of the switch.
+        nightTrack.sprite = RoundedSprite(128, 64);
+        nightTrack.preserveAspect = false;
+        nightTrack.raycastTarget = false;
+        nightTrack.rectTransform.sizeDelta = new Vector2(72f, 36f);
+        nightKnob = new GameObject("Knob", typeof(RectTransform)).GetComponent<RectTransform>();
+        nightKnob.SetParent(nightTrack.transform, false);
+        nightKnob.sizeDelta = new Vector2(28f, 28f);
+        Image knob = nightKnob.gameObject.AddComponent<Image>();
+        knob.sprite = RoundedSprite(64, 64);
+        knob.raycastTarget = false;
+        if (nightLabel != null)
+        {
+            RectTransform text = nightLabel.rectTransform;
+            text.anchorMin = Vector2.zero;
+            text.anchorMax = Vector2.one;
+            text.offsetMin = new Vector2(108f, 0f);
+            text.offsetMax = new Vector2(-12f, 0f);
+            nightLabel.textWrappingMode = TextWrappingModes.NoWrap;
+        }
+        ShowNightMode();
+    }
+
+    private void ShowNightMode()
+    {
+        bool night = StageTimeOfDay.NightModeEnabled;
+        if (nightLabel != null)
+        {
+            nightLabel.text = night ? "야간 모드 켜짐" : "야간 모드 꺼짐";
+            nightLabel.color = night ? Color.white : new Color(0.09f, 0.12f, 0.22f);
+        }
+        if (nightBackground != null)
+            nightBackground.color = night ? new Color(0.13f, 0.17f, 0.31f, 0.96f) : new Color(0.96f, 0.96f, 0.97f, 0.96f);
+        if (nightTrack != null)
+            nightTrack.color = night ? new Color(0.16f, 0.4f, 1f) : new Color(0.66f, 0.69f, 0.76f);
+        if (nightKnob != null)
+            nightKnob.anchoredPosition = new Vector2(night ? 18f : -18f, 0f);
+    }
+
+    // A white capsule (a circle when square) with a smooth edge.
+    private Sprite RoundedSprite(int width, int height)
+    {
+        var texture = new Texture2D(width, height, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+        var pixels = new Color32[width * height];
+        float radius = height * 0.5f;
+        for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                float nearest = Mathf.Clamp(x + 0.5f, radius, width - radius);
+                float distance = Vector2.Distance(new Vector2(x + 0.5f, y + 0.5f), new Vector2(nearest, radius));
+                pixels[y * width + x] = new Color32(255, 255, 255, (byte)(Mathf.Clamp01(radius - distance) * 255));
+            }
+        texture.SetPixels32(pixels);
+        texture.Apply();
+        Sprite sprite = Sprite.Create(texture, new Rect(0, 0, width, height), new Vector2(0.5f, 0.5f));
+        nightSwitchArt.Add(texture);
+        nightSwitchArt.Add(sprite);
+        return sprite;
+    }
+
     private void OnDestroy()
     {
+        foreach (UnityEngine.Object art in nightSwitchArt)
+            if (art != null) Destroy(art);
+
         if (closeButton != null)
         {
             closeButton.onClick.RemoveListener(HideLayer);
@@ -124,6 +233,7 @@ public class StageSelectionManager : MonoBehaviour
         stageSelectionGroup.alpha = visible ? 1f : 0f;
         stageSelectionGroup.interactable = visible;
         stageSelectionGroup.blocksRaycasts = visible;
+        if (MenuSceneManager.Instance != null) MenuSceneManager.Instance.RefreshUIUnitCamera(this);
         MenuControllerNavigation.SetPanel(stageSelectionGroup.transform, visible, HideLayer);
 
         if (visible && SaveDataDisplay.Instance != null)

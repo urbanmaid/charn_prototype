@@ -92,6 +92,7 @@ public class ReviveWindowTracker : MonoBehaviour
         public readonly HashSet<Object> owners = new();
     }
     private readonly Dictionary<HealthManager, HoldState> holds = new();
+    private readonly HashSet<HealthManager> finalized = new();
 
     public void Hold(HealthManager health, Object owner)
     {
@@ -123,6 +124,7 @@ public class ReviveWindowTracker : MonoBehaviour
 
     public void SetDeathTime(HealthManager health, float time)
     {
+        finalized.Remove(health);
         holds.Remove(health);
         deathTimes[health] = time;
         if (!allies.Contains(health)) allies.Add(health);
@@ -131,6 +133,7 @@ public class ReviveWindowTracker : MonoBehaviour
 
     public void ClearDeath(HealthManager health)
     {
+        finalized.Remove(health);
         deathTimes.Remove(health);
         holds.Remove(health);
         deadAllies.Remove(health);
@@ -159,13 +162,35 @@ public class ReviveWindowTracker : MonoBehaviour
                 if (!deathTimes.ContainsKey(health))
                     deathTimes[health] = Time.time;
                 deadAllies.Add(health);
+                if (ReviveWindow.TimeLeft(health, ReviveWindow.Duration) <= 0f && finalized.Add(health))
+                    FinalizeSkillEffects(health);
             }
             else
             {
                 deathTimes.Remove(health);
                 holds.Remove(health);
+                finalized.Remove(health);
             }
         }
+    }
+
+    private static void FinalizeSkillEffects(HealthManager health)
+    {
+        // dead is also used for the revivable state. Only run after its held timer expires.
+        health.GetComponent<SupplyBuffs>()?.EndAll();
+        health.GetComponent<VenomRounds>()?.Deactivate();
+        health.GetComponent<SkillBehavior>()?.EndSkillsOnFinalDeath();
+        var effects = health.GetComponent<IngameEffectBehavior>();
+        if (effects != null)
+            foreach (var effect in new List<IngameEffectData>(effects.currentIngameEffect))
+                if (effect != null && !effect.isPersistentTrait) effects.RemoveIngameEffect(effect);
+        AmeliaHeatAura.StopOn(health.transform);
+        foreach (var overlay in health.GetComponentsInChildren<SkillOverlay>(true))
+            Object.Destroy(overlay);
+        foreach (var runner in Object.FindObjectsByType<SkillVfxRunner>(FindObjectsInactive.Include))
+            if (runner.transform.IsChildOf(health.transform) ||
+                (runner.followTarget != null && runner.followTarget.IsChildOf(health.transform)))
+                Object.Destroy(runner.gameObject);
     }
 
     private void OnDestroy()

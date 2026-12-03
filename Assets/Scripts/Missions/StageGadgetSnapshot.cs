@@ -21,6 +21,7 @@ namespace Charm.Mechanism.Missions
             public Gadget gadget;
             public string definition;
             public int effectOverride;
+            public bool mayBeMissingFromOlderSave;
         }
         private readonly Dictionary<string, Placement> placed = new Dictionary<string, Placement>();
         private readonly Dictionary<string, GameObject> squad;
@@ -32,7 +33,13 @@ namespace Charm.Mechanism.Missions
                 var identity = gadget.GetComponent<StageObjectId>();
                 if (!identity || string.IsNullOrEmpty(gadget.SaveDefinitionId))
                     throw new InvalidOperationException("Stage gadget needs a stable placement and definition ID.");
-                placed.Add(identity.Id, new Placement { gadget = gadget, definition = gadget.SaveDefinitionId, effectOverride = gadget.OverrideValue });
+                placed.Add(identity.Id, new Placement
+                {
+                    gadget = gadget,
+                    definition = gadget.SaveDefinitionId,
+                    effectOverride = gadget.OverrideValue,
+                    mayBeMissingFromOlderSave = gadget.MayBeMissingFromOlderStageSaves
+                });
             }
         }
         private static List<GameObject> Inventory(GameObject actor) => actor.GetComponent<PlayerGadgetManager>()?.CaptureGadgetObjects()
@@ -72,7 +79,9 @@ namespace Charm.Mechanism.Missions
         public void Validate(List<SavedGadget> values)
         {
             if (values == null && placed.Count == 0) return; // Existing actors-v2 without gadgets.
-            if (values == null || values.Count != placed.Count) throw new InvalidOperationException("Gadget layout changed.");
+            if (values == null) values = new List<SavedGadget>();
+            int requiredCount = placed.Values.Count(p => !p.mayBeMissingFromOlderSave);
+            if (values.Count < requiredCount || values.Count > placed.Count) throw new InvalidOperationException("Gadget layout changed.");
             var ids = new HashSet<string>();
             foreach (var v in values)
             {
@@ -91,6 +100,9 @@ namespace Charm.Mechanism.Missions
                 var slots = values.Where(v => v.state == 1 && v.owner == actor).Select(v => v.slot).OrderBy(i => i).ToArray();
                 for (int i = 0; i < slots.Length; i++) if (slots[i] != i) throw new InvalidOperationException("Duplicate or missing gadget slot.");
             }
+            foreach (string missingId in placed.Keys.Except(ids))
+                if (!placed[missingId].mayBeMissingFromOlderSave)
+                    throw new InvalidOperationException("A required stage gadget is missing from the snapshot.");
         }
         public void Restore(List<SavedGadget> values)
         {
@@ -104,6 +116,13 @@ namespace Charm.Mechanism.Missions
                 gadget.transform.SetPositionAndRotation(v.position, v.rotation);
                 if (v.state == 1) gadget.PrepareRuntimeData();
                 gadget.gameObject.SetActive(v.state == 0);
+            }
+            foreach (var pair in placed)
+            {
+                if (values.Any(v => v.id == pair.Key)) continue;
+                // A newly added default world pickup is left at its authored spawn point
+                // when restoring a checkpoint created by an older build.
+                pair.Value.gadget.gameObject.SetActive(true);
             }
             foreach (var pair in squad)
             {

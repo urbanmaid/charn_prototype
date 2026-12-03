@@ -29,14 +29,57 @@ public class BackgroundSound : MonoBehaviour
         ApplyStage(stageInitializer ? stageInitializer.ActiveStageMetaData : StageSelectionManager.SelectedStageMetaData);
     }
     private void OnStageInitialized(StageMetaData stage, GameObject root) => ApplyStage(stage);
+    public static void PlayLobbyMusic()
+    {
+        BackgroundSound player = FindAnyObjectByType<BackgroundSound>();
+        if (!player)
+        {
+            var musicObject = new GameObject("Lobby background music");
+            musicObject.AddComponent<AudioSource>();
+            player = musicObject.AddComponent<BackgroundSound>();
+        }
+
+        AudioSource source = player.GetComponent<AudioSource>();
+        if (!source) source = player.gameObject.AddComponent<AudioSource>();
+        if (!FindAnyObjectByType<AudioListener>())
+            source.gameObject.AddComponent<AudioListener>();
+
+        AudioClip lobbyTheme = Resources.Load<AudioClip>("Music/lobby_1_invoker");
+        if (!lobbyTheme)
+        {
+            Debug.LogError("Lobby BGM not found at Resources/Music/lobby_1_invoker");
+            return;
+        }
+
+        player.audioSource = source;
+        player.stageLoop = true;
+        source.Stop();
+        source.clip = lobbyTheme;
+        source.loop = true;
+        source.volume = 1f;
+        source.mute = false;
+        source.spatialBlend = 0f;
+        source.playOnAwake = false;
+        source.enabled = true;
+        source.Play();
+    }
+
     private void ApplyStage(StageMetaData stage)
     {
-        AudioClip theme = stage && stage.StageId == "vandalism_block"
-            ? Resources.Load<AudioClip>("Music/vandalism_fps_loop") : null;
+        AudioClip theme = null;
+        string musicResource = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name == "Menu"
+            ? "Music/lobby_1_invoker"
+            : stage ? stage.StageId == "vandalism_block" ? "Music/vandalism_fps_loop"
+                : stage.StageId == "451D3F62" || stage.StageId == "TestStage_451D3F62" ? "Music/mission_05_landscape"
+                : stage.StageId == "779AD4DE" || stage.StageId == "Stage_Tutorial" ? "Music/tutorial_01_citysage"
+                : null
+            : null;
+        if (!string.IsNullOrEmpty(musicResource)) theme = Resources.Load<AudioClip>(musicResource);
         audioSource.Stop();
         stageLoop = theme != null;
         audioSource.loop = stageLoop;
-        audioSource.volume = stageLoop ? .18f : originalVolume;
+        bool isLobbyTheme = theme && theme.name == "lobby_1_invoker";
+        audioSource.volume = isLobbyTheme ? 1f : stageLoop ? .18f : originalVolume;
         audioSource.spatialBlend = stageLoop ? 0f : originalSpatialBlend;
         if (theme) {
             audioSource.spatialBlend = 0f;

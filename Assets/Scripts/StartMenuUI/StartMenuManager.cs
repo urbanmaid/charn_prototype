@@ -99,9 +99,16 @@ public class StartMenuManager : MonoBehaviour
 
     public void PlayBGM()
     {
+        if (!bgmSource) bgmSource = GetComponent<AudioSource>();
+        if (!bgmSource) bgmSource = gameObject.AddComponent<AudioSource>();
         bgmSource.clip = startMenuBGM;
         bgmSource.loop = true;
         bgmSource.Play();
+    }
+
+    public void StopBGM()
+    {
+        if (bgmSource) bgmSource.Stop();
     }
 
 

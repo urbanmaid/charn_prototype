@@ -238,6 +238,12 @@ public class HUDArrayFSM : MonoBehaviour
             hudPersona.SetDeadVisual(IsDead(source));
         }
 
+        HUDFSMStatus hudStatus = instance.GetComponentInChildren<HUDFSMStatus>(true);
+        if (hudStatus != null)
+        {
+            hudStatus.SetStateController(source.GetComponent<StateController>());
+        }
+
         HUDHealth hudHealth = instance.GetComponentInChildren<HUDHealth>(true);
         if(hudHealth != null)
         {

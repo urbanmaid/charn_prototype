@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -23,7 +23,15 @@ public sealed class PauseUIController : MonoBehaviour
     [SerializeField] private Button returnToMenuButton;
     [SerializeField] private string menuScenePath = "Assets/Scenes/Outgame/Menu.unity";
 
-    private readonly Dictionary<GameObject, bool> hiddenUIStates = new Dictionary<GameObject, bool>();
+    [Header("Input")]
+    [SerializeField] private InputActionReference pauseActionReference;
+    private InputAction pauseAction;
+
+    private readonly OverlayUIVisibility restUIVisibility = new OverlayUIVisibility();
+    private readonly object allUIHiddenOwner = new object();
+    public bool IsAllUIHidden { get; private set; }
+
+    public OverlayUIVisibility RestUIVisibility => restUIVisibility;
     private float previousTimeScale;
     private GameObject previousSelection;
     private int lastToggleFrame = -1;
@@ -32,7 +40,8 @@ public sealed class PauseUIController : MonoBehaviour
 
     public const string DefaultMenuScenePath = "Assets/Scenes/Outgame/Menu.unity";
     public string MenuScenePath => menuScenePath;
-    public float ResumeTimeScale => IsPaused ? previousTimeScale : Time.timeScale;
+    private readonly HashSet<Object> timeStopOwners = new HashSet<Object>();
+    public float ResumeTimeScale => timeStopOwners.Count > 0 ? previousTimeScale : Time.timeScale;
     public bool IsPaused { get; private set; }
     private static bool RecoverySuspended => FindAnyObjectByType<Charm.Mechanism.Missions.StageResumeCoordinator>() is { IsSuspended: true };
 
@@ -46,7 +55,33 @@ public sealed class PauseUIController : MonoBehaviour
         Bind(returnToMenuButton, ReturnToMenu);
     }
 
-    private void OnEnable() => GameplayCursor.EscapeRequested += TogglePause;
+    private void OnEnable()
+    {
+        InputAction source = pauseActionReference != null ? pauseActionReference.action : null;
+        if (source == null)
+        {
+            foreach (var player in FindObjectsByType<PlayerInput>())
+            {
+                source = player.actions != null ? player.actions.FindAction("Player/Pause", false) : null;
+                if (source != null) break;
+            }
+        }
+        if (source == null)
+            source = Resources.Load<InputActionAsset>("Controls/PlayerControls")?.FindAction("Player/Pause", false);
+        if (source == null)
+        {
+            Debug.LogError("[PauseUI] Player/Pause input action is missing.", this);
+            return;
+        }
+
+        // Keep Pause independent of player/map activation so the menu can always resume.
+        pauseAction = source.Clone();
+        pauseAction.performed += OnPausePerformed;
+        GameplayCursor.PauseAction = pauseAction;
+        pauseAction.Enable();
+    }
+
+    private void OnPausePerformed(InputAction.CallbackContext context) => TogglePause();
 
     public void ConfigureForSkillTest(Canvas screen)
     {
@@ -93,8 +128,17 @@ public sealed class PauseUIController : MonoBehaviour
 
     private void OnDisable()
     {
-        GameplayCursor.EscapeRequested -= TogglePause;
+        SetAllUIHidden(false);
+        if (pauseAction != null)
+        {
+            if (GameplayCursor.PauseAction == pauseAction) GameplayCursor.PauseAction = null;
+            pauseAction.performed -= OnPausePerformed;
+            pauseAction.Disable();
+            pauseAction.Dispose();
+            pauseAction = null;
+        }
         ResumeGame();
+        restUIVisibility.Release(this);
     }
 
     private void OnDestroy()
@@ -107,15 +151,38 @@ public sealed class PauseUIController : MonoBehaviour
 
     private void Update()
     {
-        // The local check also supports scenes where the gameplay camera is temporarily absent.
-        // A frame guard prevents the camera's EscapeRequested event toggling a second time.
-        if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
-            TogglePause();
+        var keyboard = Keyboard.current;
+        if (keyboard != null && keyboard.uKey.wasPressedThisFrame &&
+            (keyboard.leftAltKey.isPressed || keyboard.rightAltKey.isPressed))
+            SetAllUIHidden(!IsAllUIHidden);
+
+    }
+
+    private void LateUpdate()
+    {
+        // Include UI spawned or activated while the global hide toggle is on.
+        if (IsAllUIHidden) HideAllCanvases();
+    }
+
+    public void SetAllUIHidden(bool hidden)
+    {
+        IsAllUIHidden = hidden;
+        if (hidden) HideAllCanvases();
+        else restUIVisibility.Release(allUIHiddenOwner);
+    }
+
+    private void HideAllCanvases()
+    {
+        // Disable rendering and raycasts, keeping this controller and UI logic alive.
+        foreach (var canvas in FindObjectsByType<Canvas>(FindObjectsInactive.Include))
+            restUIVisibility.HideCanvas(allUIHiddenOwner, canvas);
     }
 
     public void TogglePause()
     {
         if (lastToggleFrame == Time.frameCount || !isActiveAndEnabled) return;
+        // The opening scene reads a held Esc as "skip".
+        if (!IsPaused && KeyRecoveryCrashCutscene.BlocksPause) return;
         lastToggleFrame = Time.frameCount;
         if (IsPaused) ResumeGame();
         else PauseGame();
@@ -125,21 +192,17 @@ public sealed class PauseUIController : MonoBehaviour
     {
         if (IsPaused || !isActiveAndEnabled || RecoverySuspended) return;
         IsPaused = true;
-        previousTimeScale = Time.timeScale;
         previousCursorLock = Cursor.lockState;
         previousCursorVisible = Cursor.visible;
         previousSelection = EventSystem.current == null ? null : EventSystem.current.currentSelectedGameObject;
-        hiddenUIStates.Clear();
-        foreach (GameObject ui in uiToHide)
-        {
-            // Disabling this root (or an ancestor) would also disable the Escape listener.
-            if (ui == null || transform.IsChildOf(ui.transform) || ui.transform.IsChildOf(transform) ||
-                (pauseGroup != null && pauseGroup.transform.IsChildOf(ui.transform))) continue;
-            if (!hiddenUIStates.ContainsKey(ui)) hiddenUIStates.Add(ui, ui.activeSelf);
-            ui.SetActive(false);
-        }
 
-        Time.timeScale = 0f;
+        // Hide UI
+        SetRestUIVisibility();
+
+        // Stop Time scale
+        SetTimeScale(true);
+
+        // Set all units reset to control button-controls
         GameplayCursor.SetUIOpen(this, true);
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
@@ -153,16 +216,41 @@ public sealed class PauseUIController : MonoBehaviour
         if (!IsPaused) return;
         IsPaused = false;
         SetVisible(false);
-        Time.timeScale = RecoverySuspended ? 0f : previousTimeScale;
-        foreach (KeyValuePair<GameObject, bool> ui in hiddenUIStates)
-            if (ui.Key != null) ui.Key.SetActive(ui.Value);
-        hiddenUIStates.Clear();
+
+        // Reset time scale
+        SetTimeScale(false);
+
+        // Set rest ui visible
+        SetRestUIVisibility(true);
+
+        // Reset all units reset to prevent control with button
         GameplayCursor.SetUIOpen(this, false);
         Cursor.lockState = RecoverySuspended ? CursorLockMode.None : previousCursorLock;
         Cursor.visible = RecoverySuspended || previousCursorVisible;
         if (EventSystem.current != null)
             EventSystem.current.SetSelectedGameObject(previousSelection != null && previousSelection.activeInHierarchy
                 ? previousSelection : null);
+    }
+
+    public void SetTimeScale(bool stopped)
+    {
+        SetTimeScale(this, stopped);
+    }
+
+    public void SetTimeScale(Object owner, bool stopped)
+    {
+        if (owner == null) return;
+        if (stopped)
+        {
+            if (timeStopOwners.Contains(owner)) return;
+            if (timeStopOwners.Count == 0) previousTimeScale = Time.timeScale;
+            timeStopOwners.Add(owner);
+            Time.timeScale = 0f;
+        }
+        else if (timeStopOwners.Remove(owner))
+        {
+            Time.timeScale = timeStopOwners.Count > 0 || RecoverySuspended ? 0f : previousTimeScale;
+        }
     }
 
     public void ShowStatistics() => Debug.Log("[PauseUI] 통계 화면을 열었습니다. (미구현)", this);
@@ -194,6 +282,36 @@ public sealed class PauseUIController : MonoBehaviour
         Cursor.lockState = CursorLockMode.None;
         Cursor.visible = true;
         SceneManager.LoadScene(menuScenePath, LoadSceneMode.Single);
+    }
+
+    public void SetRestUIVisibility()
+    {
+        SetRestUIVisibility(false);
+    }
+
+    public void SetRestUIVisibility(bool visible)
+    {
+        SetRestUIVisibility(this, visible);
+    }
+
+    public void SetRestUIVisibility(Component owner, bool visible)
+    {
+        if (owner == null) return;
+        if (visible)
+        {
+            restUIVisibility.Release(owner);
+            return;
+        }
+        if (uiToHide == null) return;
+        foreach (GameObject ui in uiToHide)
+        {
+            // Disabling this root (or an ancestor) would also disable the Pause listener.
+            if (ui == null || transform.IsChildOf(ui.transform) || ui.transform.IsChildOf(transform) ||
+                (pauseGroup != null && pauseGroup.transform.IsChildOf(ui.transform))) continue;
+            // A requesting overlay and its hierarchy must remain visible.
+            if (owner.transform.IsChildOf(ui.transform) || ui.transform.IsChildOf(owner.transform)) continue;
+            restUIVisibility.Hide(owner, ui);
+        }
     }
 
     private void SetVisible(bool visible)

@@ -36,12 +36,18 @@ public class IngameEffectIconUnit : MonoBehaviour
         if(data == null) return;
         deactivateOnReload = runtimeState.deactivateOnReload;
 
+        // A dynamically initialized HUD may not have an Inspector reference.
+        // Load the authored asset; never create or overwrite its icon mappings.
+        if (iconStorage == null)
+            iconStorage = Resources.Load<IngameEffectIconStorage>("UnitIconEffectStorage");
+
+        bool matchedIcon = false;
         // Apply icon by comparing the exact runtime types
         if (iconStorage != null && iconStorage.iconArray != null)
         {
             foreach (var icon in iconStorage.iconArray)
             {
-                if (icon.behavior != null && data.GetType() == icon.behavior.GetType())
+                if (icon != null && icon.sprite != null && icon.Matches(data))
                 {
                     if (basis != null)
                     {
@@ -53,9 +59,17 @@ public class IngameEffectIconUnit : MonoBehaviour
                         bg.color = icon.color;
                     }
 
+                    matchedIcon = true;
                     break;
                 }
             }
+        }
+
+        if (!matchedIcon)
+        {
+            Debug.LogWarning($"Effect icon mapping unavailable for {data.GetType().Name} "
+                + $"(storage: {(iconStorage != null ? iconStorage.name : "missing UnitIconEffectStorage")}). "
+                + "Keeping the prefab default icon.", this);
         }
 
         // Set Duration

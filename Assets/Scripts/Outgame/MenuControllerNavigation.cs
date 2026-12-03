@@ -90,6 +90,15 @@ public sealed class MenuControllerNavigation : MonoBehaviour
 
     private void Update()
     {
+        // Close only the top modal; keyboard users need the same back path as a pad.
+        if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame && panels.Count > 0)
+        {
+            GameObject selected = EventSystem.current == null ? null : EventSystem.current.currentSelectedGameObject;
+            // Let the UI module dismiss an open dropdown before closing its parent window.
+            if (selected != null && ExecuteEvents.GetEventHandler<ICancelHandler>(selected) != null) return;
+            panels[panels.Count - 1].close?.Invoke();
+            return;
+        }
         if (HasControllerInput()) controllerActive = true;
         else if (Mouse.current != null &&
                  (Mouse.current.delta.ReadValue().sqrMagnitude > 1f || Mouse.current.leftButton.wasPressedThisFrame))

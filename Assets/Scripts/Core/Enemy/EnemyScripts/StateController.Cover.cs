@@ -28,10 +28,65 @@ namespace EnemyAI
         private CoverLookup.CoverCandidate? pendingCoverRelocation;
         private bool aligningCover;
 
+        private CoverLookup.CoverSearch activeCoverSearch;
+        private State searchState;
+        private Transform searchTarget;
+        private System.Action<bool, CoverLookup.CoverCandidate> finishCoverSearch;
+
+        internal bool CanEvaluateCoverSearch(CoverLookup.CoverSearch request)
+        {
+            return activeCoverSearch == request && coverLookup && coverLookup.isActiveAndEnabled &&
+                isActiveAndEnabled && aiActive &&
+                currentState == searchState && aimTarget == searchTarget && HasKnownTarget &&
+                !IsRegrouping && !IsCheckingDamageDirection && !IsAnimationResetPending &&
+                nav != null && nav.enabled && nav.isOnNavMesh;
+        }
+
+        private void CancelCoverSearch()
+        {
+            activeCoverSearch = null;
+            finishCoverSearch = null;
+        }
+
+        private void StartCoverSearch(float speed, bool saferOnly,
+            System.Action<bool, CoverLookup.CoverCandidate> finish)
+        {
+            searchState = currentState;
+            searchTarget = aimTarget;
+            finishCoverSearch = finish;
+            activeCoverSearch = coverLookup.ScheduleSearch(this, speed, saferOnly);
+        }
+
+        private bool UpdateCoverSearch()
+        {
+            var request = activeCoverSearch;
+            if (request == null) return false;
+            if (!CanEvaluateCoverSearch(request))
+            {
+                CancelCoverSearch();
+                if (currentState == searchState) FailCover(CoverFailure.NoCandidate);
+                return false;
+            }
+            if (!request.Finished)
+            {
+                // Keep the current state's aim, burst, and reload timers running while it waits for a path.
+                currentState.DoActions(this);
+                HandleEmptyMagazineState();
+                return true;
+            }
+
+            var finish = finishCoverSearch;
+            CancelCoverSearch();
+            bool valid = CoverLookup.TryRefreshCandidate(this, request, validationThreats, out var candidate);
+            finish(valid, candidate);
+            return true;
+        }
+
         // Map lifetime invalidation is not a failed tactical choice. Keep target/reload
         // ownership intact; the ordinary cover-state fallback handles the next update.
         internal void InvalidateCoverGeometry()
         {
+            CancelCoverSearch();
             bool ownedMovement = CoverLookup.IsFinite(CoverSpot) || recoveringCover ||
                 relocatingCover || aligningCover;
             if (IsCounterfiring) FinishCounterfire("Cover geometry changed");
@@ -107,8 +162,7 @@ namespace EnemyAI
             // setting only for this exception, never as a finite-magazine limit.
             if (HasInfiniteAmmo && Time.time - counterfireStartedAt >= Mathf.Max(.1f, CloseCounterfireDuration))
                 return "Infinite ammo time limit";
-            float interval = classStats != null && classStats.shotRateFactor > 0f
-                ? (.1f + 2f * Time.deltaTime) / classStats.shotRateFactor + Time.deltaTime : 0f;
+            float interval = ShotInterval > 0f ? ShotInterval + Time.deltaTime : 0f;
             float progressAt = counterfireShots > 0 ? counterfireLastShotAt : counterfireStartedAt + CounterfireAimGrace;
             if (Time.time - progressAt >= Mathf.Max(CounterfireNoShotTimeout, interval + .1f))
                 return "No shot progress timeout";
@@ -242,40 +296,69 @@ namespace EnemyAI
             }
         }
 
-        public void BeginCoverMovement(bool reuse, float speed)
+        public void BeginCoverMovement(bool reuse, float speed) => BeginCoverMovement(reuse, speed, false);
+
+        internal void RequestCoverMovement(bool reuse, float speed) => BeginCoverMovement(reuse, speed, true);
+
+        private void BeginCoverMovement(bool reuse, float speed, bool scheduled)
         {
+            CancelCoverSearch();
             if (Time.time < NextCoverAttemptAt) { LastCoverFailure = CoverFailure.RetryCooldown; return; }
-            CoverLookup.CoverCandidate candidate = pendingCoverRelocation.GetValueOrDefault();
+            var candidate = pendingCoverRelocation.GetValueOrDefault();
             bool committed = pendingCoverRelocation.HasValue;
             pendingCoverRelocation = null;
-            // 확정된 새 엄폐 경로는 평가에 사용한 회피 속도로 이동한다. 기존 엄폐 복귀/정렬 속도는 유지한다.
-            if (committed) speed = generalStats.evadeSpeed;
-            bool found = committed || (coverLookup != null && (reuse
-                ? coverLookup.TryGetExistingSpot(this, out candidate)
-                : coverLookup.TryGetBestCoverSpot(this, speed, out candidate)));
-            bool reused = found && reuse && !committed;
-            if (!found && coverLookup != null)
-                found = coverLookup.TryGetLocalCover(this, out candidate);
             aligningCover = false;
-            if (!found && coverLookup != null)
+            if (committed)
+            {
+                ApplyCoverMovement(generalStats.evadeSpeed, candidate, false);
+                return;
+            }
+            if (!coverLookup) { FailCover(CoverFailure.NoCandidate); return; }
+            if (!reuse && scheduled)
+            {
+                StartCoverSearch(speed, false, (found, result) => FinishCoverSelection(false, speed, found, result, true));
+                return;
+            }
+            bool found = reuse ? coverLookup.TryGetExistingSpot(this, out candidate)
+                : coverLookup.TryGetBestCoverSpot(this, speed, out candidate);
+            FinishCoverSelection(reuse, speed, found, candidate, scheduled);
+        }
+
+        private void FinishCoverSelection(bool reuse, float speed, bool found,
+            CoverLookup.CoverCandidate candidate, bool scheduled)
+        {
+            bool reused = reuse && found;
+            if (!found) found = coverLookup.TryGetLocalCover(this, out candidate);
+            if (!found)
             {
                 found = coverLookup.TryGetAlignmentSpot(this, speed, out candidate);
                 aligningCover = found;
             }
-            // An empty magazine gets one alternative search if the old spot is unusable.
-            if (!found && reuse && bullets <= 0 && coverLookup != null)
+            if (!found && reuse && bullets <= 0)
             {
-                // 기존 위치 복귀가 아닌 새 엄폐 탐색으로 전환하므로 노출 평가와 이동 속도를 함께 바꾼다.
                 speed = generalStats.evadeSpeed;
+                if (scheduled)
+                {
+                    StartCoverSearch(speed, false, (ok, result) =>
+                    {
+                        if (ok) ApplyCoverMovement(speed, result, false);
+                        else FailCover(CoverFailure.NoCandidate);
+                    });
+                    return;
+                }
                 found = coverLookup.TryGetBestCoverSpot(this, speed, out candidate);
             }
-            // An advance request with no improvement must not discard usable cover.
-            if (!found && !reuse && coverLookup != null)
+            if (!found && !reuse)
             {
                 found = coverLookup.TryGetExistingSpot(this, out candidate);
                 reused = found;
             }
-            if (!found) { FailCover(CoverFailure.NoCandidate); return; }
+            if (found) ApplyCoverMovement(speed, candidate, reused);
+            else FailCover(CoverFailure.NoCandidate);
+        }
+
+        private void ApplyCoverMovement(float speed, CoverLookup.CoverCandidate candidate, bool reused)
+        {
             // One validated candidate is adopted as a whole. Do not re-rank it by target distance here.
             if (CoverLookup.IsFinite(recoveredCoverSpot) &&
                 Vector3.Distance(recoveredCoverSpot, candidate.Position) > CoverArrivalTolerance)
@@ -470,19 +553,22 @@ namespace EnemyAI
                 !HasKnownTarget || coverLookup == null || Time.time < NextCoverAttemptAt ||
                 Time.time < nextCoverRelocationAt) return false;
             nextCoverRelocationAt = Time.time + CoverRelocationInterval;
-            if (!coverLookup.TryGetBestCoverSpot(this, generalStats.evadeSpeed, out var candidate, true))
+            StartCoverSearch(generalStats.evadeSpeed, true, (found, candidate) =>
             {
-                coverRelocationStatus = "No safer unattempted destination; use combat fallback";
-                return false;
-            }
-            // Carry the scored path through state entry; ReturnToCover must not select again.
-            pendingCoverRelocation = candidate;
-            TransitionToState(move, null);
-            if (currentState != move) { pendingCoverRelocation = null; return false; }
-            relocatingCover = true;
-            coverRelocationStatus = $"Relocating to {candidate.Position}; {CoverSelectionReason}";
-            enemyAnimation.anim.SetBool("Crouch", false);
-            currentState.OnEnableActions(this);
+                if (!found)
+                {
+                    FailCover(CoverFailure.LostProtection);
+                    coverRelocationStatus = "No safer unattempted destination; use combat fallback";
+                    return;
+                }
+                pendingCoverRelocation = candidate;
+                TransitionToState(move, null);
+                if (currentState != move) { pendingCoverRelocation = null; return; }
+                relocatingCover = true;
+                coverRelocationStatus = $"Relocating to {candidate.Position}; {CoverSelectionReason}";
+                enemyAnimation.anim.SetBool("Crouch", false);
+                currentState.OnEnableActions(this);
+            });
             return true;
         }
 

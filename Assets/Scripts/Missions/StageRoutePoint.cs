@@ -25,9 +25,20 @@ namespace Charm.Mechanism.Missions
         private StageObjectId identity;
         public string Id => (identity != null ? identity : identity = GetComponent<StageObjectId>()).Id;
         public string Prompt => prompt;
+        public GameObject Visual => visual;
         public bool NeedsInput => objectiveType != MissionObjectiveType.ReachLocation
             && !(collectOnApproach && objectiveType == MissionObjectiveType.CollectItems);
         public MissionObjectiveType ObjectiveType => objectiveType;
+        public float InteractionRadius => radius;
+        /// <summary>Stage hazards can keep a point from being collected until they are cleared.</summary>
+        public bool Locked { get; set; }
+
+        /// <summary>Stage layout adapters may move a point while retaining its stable save/mission ID.</summary>
+        public void SetPlacement(Vector3 position, float interactionRadius)
+        {
+            transform.position = position;
+            radius = Mathf.Max(.1f, interactionRadius);
+        }
 
         public bool Contains(Vector3 position)
         {
@@ -37,7 +48,7 @@ namespace Charm.Mechanism.Missions
 
         public bool Apply(StageMissionRuntime runtime, Vector3 actorPosition, bool interactionPressed)
         {
-            if (runtime == null || !runtime.HasStarted || runtime.IsCleared || !Contains(actorPosition) || (NeedsInput && !interactionPressed)) return false;
+            if (Locked || runtime == null || !runtime.HasStarted || runtime.IsCleared || !Contains(actorPosition) || (NeedsInput && !interactionPressed)) return false;
             MissionDefinition active = runtime.Definitions[runtime.CurrentMissionIndex];
             if (active.Type != objectiveType && objectiveType != MissionObjectiveType.CollectItems) return false;
             bool matches = false;

@@ -5,8 +5,21 @@ using UnityEngine.UI;
 using UnityEngine.Video;
 
 // Builds the reference-style profile without changing the serialized menu scene.
-public sealed class CharacterIntroductionUI : MonoBehaviour
+public sealed class CharacterIntroductionUI : MonoBehaviour, IMenuSceneUIUnit
 {
+    [Header("Menu Scene Camera")]
+    [Tooltip("이 UI를 표시할 때 활성화할 카메라 오브젝트. 비워 두면 이전 메뉴 시점을 유지합니다.")]
+    [SerializeField] private GameObject menuSceneCamera;
+
+    public GameObject CameraObject => menuSceneCamera;
+    public bool IsMenuSceneUIVisible => isActiveAndEnabled && page != null && page.gameObject.activeInHierarchy;
+
+    public void SetCameraPosOfUIUnit()
+    {
+        if (MenuSceneManager.Instance != null)
+            MenuSceneManager.Instance.ActivateMenuCamera(menuSceneCamera);
+    }
+
     [Serializable] public class Catalog { public Profile[] characters; }
     [Serializable] public class Profile
     {
@@ -60,6 +73,7 @@ public sealed class CharacterIntroductionUI : MonoBehaviour
         page.gameObject.SetActive(true);
         Draw();
         GameplayCursor.SetUIOpen(this, true);
+        if (MenuSceneManager.Instance != null) MenuSceneManager.Instance.RefreshUIUnitCamera(this);
         MenuControllerNavigation.SetPanel(page, true, Back);
     }
     void Back()

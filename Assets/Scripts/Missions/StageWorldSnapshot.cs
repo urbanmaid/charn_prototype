@@ -50,7 +50,7 @@ namespace Charm.Mechanism.Missions
         // Stable format values. Append only; do not use arbitrary type names from a save file.
         private static readonly Type[] effectTypes = { typeof(IEMoveSpeed), typeof(IEMoveJumpHeight), typeof(IEMoveDashCooldown),
             typeof(IEMoveSpeedOnAimPreservation), typeof(IEAttackDamage), typeof(IEAttackCrit), typeof(IEAttackReloadSpeed),
-            typeof(IEAttackAimPreservation), typeof(IEAttackMagazine), typeof(IEAttackFireRate), typeof(IEAttackMagazineCapacity),
+            typeof(IEAttackAimPreservation), typeof(IEAttackFireRate), typeof(IEAttackMagazineCapacity),
             typeof(IEDefenseDamageDamp), typeof(IEDefenseDamageDampSkill), typeof(IEDefenseHealAmplification),
             typeof(IEDefenseBlockNegativeEffects), typeof(IESpecialShield), typeof(IEIgnoreDamageDamp) };
 
